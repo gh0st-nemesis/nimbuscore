@@ -17,7 +17,7 @@ avec le code Go généré (`*.pb.go`, `*_grpc.pb.go`) commité à côté.
 | `backup.proto`, `federation.proto`, `finops.proto`, `imageregistry.proto` | Services annexes |
 
 Régénérer après modification d'un `.proto` (protoc + `protoc-gen-go` et
-`protoc-gen-go-grpc` dans le `PATH`), depuis la racine du repo :
+`protoc-gen-go-grpc` dans le `PATH`), depuis la racine du repo : `make proto`, qui lance
 
 ```bash
 protoc -I api/v1 --go_out=. --go_opt=module=github.com/gh0st-nemesis/nimbuscore \

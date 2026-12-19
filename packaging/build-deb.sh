@@ -26,7 +26,7 @@ mkdir -p "$data_dir/usr/bin" "$data_dir/usr/local/bin" "$data_dir/etc/nimbuscore
 echo "==> cross-compiling linux/${GOARCH_TARGET} binaries (go, version ${VERSION})"
 (
   cd "$REPO_ROOT"
-  GOOS=linux GOARCH="$GOARCH_TARGET" CGO_ENABLED=0 go build -o "$data_dir/usr/bin/nimbusctl" ./cmd/nimbusctl
+  GOOS=linux GOARCH="$GOARCH_TARGET" CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION}" -o "$data_dir/usr/bin/nimbusctl" ./cmd/nimbusctl
   GOOS=linux GOARCH="$GOARCH_TARGET" CGO_ENABLED=0 go build -o "$data_dir/usr/bin/nimbus-apiserver" ./cmd/nimbus-apiserver
   GOOS=linux GOARCH="$GOARCH_TARGET" CGO_ENABLED=0 go build -o "$data_dir/usr/bin/nimbus-agent" ./cmd/nimbus-agent
 )

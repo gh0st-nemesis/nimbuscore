@@ -1,0 +1,9 @@
+# Normalise every text file to LF, in the repository and in working trees
+# (gofmt, shell scripts and the Debian packaging files all expect LF).
+* text=auto eol=lf
+
+*.png  binary
+*.woff2 binary
+*.pdf  binary
+*.deb  binary
+*.pb.go linguist-generated=true
