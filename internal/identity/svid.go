@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -96,6 +97,35 @@ func (s *SVID) ServerTLSConfig() *tls.Config {
 		},
 		ClientAuth: tls.VerifyClientCertIfGiven,
 		ClientCAs:  s.bundle,
+	}
+}
+
+// MTLSServerConfig is ServerTLSConfig for endpoints that must never be
+// reached anonymously: the client certificate is mandatory, has to chain to
+// the trust bundle, and its SPIFFE ID must satisfy expect (for example
+// MatchPathPrefix(td, "/control-plane/") on a node's agent endpoints).
+func (s *SVID) MTLSServerConfig(expect spiffeid.Matcher) *tls.Config {
+	cfg := s.ServerTLSConfig()
+	// RequireAnyClientCert + VerifyPeerCertificate rather than
+	// RequireAndVerifyClientCert: SVIDs carry no DNS names, and the chain
+	// and SPIFFE ID checks are exactly what verifyPeerSPIFFE does.
+	cfg.ClientAuth = tls.RequireAnyClientCert
+	cfg.ClientCAs = nil
+	cfg.VerifyPeerCertificate = verifyPeerSPIFFE(s.bundle, expect)
+	return cfg
+}
+
+// MatchPathPrefix accepts SPIFFE IDs of trust domain td whose path starts
+// with prefix, e.g. "/node/" or "/control-plane/".
+func MatchPathPrefix(td spiffeid.TrustDomain, prefix string) spiffeid.Matcher {
+	return func(id spiffeid.ID) error {
+		if !id.MemberOf(td) {
+			return fmt.Errorf("identity: %s is not a member of trust domain %s", id, td)
+		}
+		if !strings.HasPrefix(id.Path(), prefix) {
+			return fmt.Errorf("identity: %s does not have path prefix %q", id, prefix)
+		}
+		return nil
 	}
 }
 

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,8 +17,8 @@ func NewLogHandler(logDir string) http.Handler {
 	mux.HandleFunc("/logs", func(w http.ResponseWriter, r *http.Request) {
 		namespace := r.URL.Query().Get("namespace")
 		name := r.URL.Query().Get("name")
-		if namespace == "" || name == "" {
-			http.Error(w, "namespace and name query parameters are required", http.StatusBadRequest)
+		if !validPathElement(namespace) || !validPathElement(name) {
+			http.Error(w, "valid namespace and name query parameters are required", http.StatusBadRequest)
 			return
 		}
 
@@ -83,9 +84,10 @@ func tailFile(path string, maxLines int) ([]byte, error) {
 	return []byte(strings.Join(lines, "\n") + "\n"), nil
 }
 
-func StartLogServer(addr, logDir string) error {
-	srv := &http.Server{Addr: addr, Handler: NewLogHandler(logDir)}
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+// StartLogServer serves container logs on addr, over mutually
+// authenticated TLS when tlsConfig is non-nil (see StartFilesServer).
+func StartLogServer(addr, logDir string, tlsConfig *tls.Config) error {
+	if err := serveHTTP(addr, NewLogHandler(logDir), tlsConfig); err != nil {
 		return fmt.Errorf("agent: log server: %w", err)
 	}
 	return nil

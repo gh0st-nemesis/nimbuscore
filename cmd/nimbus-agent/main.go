@@ -127,16 +127,20 @@ func main() {
 
 	go heartbeatLoop(ctx, nodeClient, *nodeName, capacity, *heartbeatInterval)
 
+	// The log and files endpoints are only for the control plane (the
+	// dashboard proxies to them): require its SVID, and nothing else.
+	agentHTTPTLS := svid.MTLSServerConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/control-plane/"))
+
 	go func() {
-		log.Printf("agent: log server listening on %s", *logAddr)
-		if err := agent.StartLogServer(*logAddr, *logDir); err != nil {
+		log.Printf("agent: log server listening on %s (mTLS)", *logAddr)
+		if err := agent.StartLogServer(*logAddr, *logDir, agentHTTPTLS); err != nil {
 			log.Printf("agent: %v", err)
 		}
 	}()
 
 	go func() {
-		log.Printf("agent: files server listening on %s", *filesAddr)
-		if err := agent.StartFilesServer(*filesAddr, *volumesDir); err != nil {
+		log.Printf("agent: files server listening on %s (mTLS)", *filesAddr)
+		if err := agent.StartFilesServer(*filesAddr, *volumesDir, agentHTTPTLS); err != nil {
 			log.Printf("agent: %v", err)
 		}
 	}()

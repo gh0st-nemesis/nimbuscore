@@ -9,39 +9,26 @@ import (
 	"testing"
 )
 
-func TestResolveVolumePathRejectsTraversal(t *testing.T) {
-	base := t.TempDir()
-	cases := []string{
-		"../../etc/passwd",
-		"../sibling-volume/secret",
-		"a/../../b",
+func TestValidPathElement(t *testing.T) {
+	for _, bad := range []string{"", ".", "..", "a/b", "../etc", `a\b`, "a\x00b"} {
+		if validPathElement(bad) {
+			t.Errorf("validPathElement(%q) = true, want false", bad)
+		}
 	}
-	for _, rel := range cases {
-		if _, ok := resolveVolumePath(base, "default", "data", rel); ok {
-			t.Errorf("resolveVolumePath allowed escaping path %q", rel)
+	for _, good := range []string{"default", "data", "my-app.v2", "..dots-inside.."} {
+		if !validPathElement(good) {
+			t.Errorf("validPathElement(%q) = false, want true", good)
 		}
 	}
 }
 
-func TestResolveVolumePathAllowsNestedPaths(t *testing.T) {
+func TestOpenVolumeRejectsMissingOrInvalidIdentity(t *testing.T) {
 	base := t.TempDir()
-	full, ok := resolveVolumePath(base, "default", "data", "css/style.css")
-	if !ok {
-		t.Fatal("resolveVolumePath rejected a legitimate nested path")
-	}
-	want := filepath.Join(base, "default", "data", "css", "style.css")
-	if full != want {
-		t.Errorf("resolveVolumePath = %q, want %q", full, want)
-	}
-}
-
-func TestResolveVolumePathRejectsMissingIdentity(t *testing.T) {
-	base := t.TempDir()
-	if _, ok := resolveVolumePath(base, "", "data", "index.html"); ok {
-		t.Error("resolveVolumePath allowed an empty namespace")
-	}
-	if _, ok := resolveVolumePath(base, "default", "", "index.html"); ok {
-		t.Error("resolveVolumePath allowed an empty name")
+	for _, c := range [][2]string{{"", "data"}, {"default", ""}, {"..", "data"}, {"../..", "etc"}, {"default", "../other"}} {
+		if root, err := openVolume(base, c[0], c[1]); err == nil {
+			root.Close()
+			t.Errorf("openVolume(%q, %q) succeeded, want rejection", c[0], c[1])
+		}
 	}
 }
 
@@ -117,5 +104,88 @@ func TestFilesHandlerReadRejectsTraversal(t *testing.T) {
 	}
 	if resp.StatusCode == http.StatusOK {
 		t.Fatal("read succeeded on a path-traversal attempt, want rejection")
+	}
+}
+
+// TestFilesHandlerRejectsNamespaceTraversal covers the identity half of the
+// request: a namespace like "../.." used to move the volume directory itself
+// outside of the volumes dir, which the relative-path check never saw.
+func TestFilesHandlerRejectsNamespaceTraversal(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "volumes")
+	if err := os.MkdirAll(filepath.Join(parent, "outside"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, "outside", "secret.txt"), []byte("top secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(NewFilesHandler(dir))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/files/read?namespace=..&name=outside&path=secret.txt")
+	if err != nil {
+		t.Fatalf("read request: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("read status = %d, want 400 for a namespace-traversal attempt", resp.StatusCode)
+	}
+}
+
+// TestFilesHandlerRejectsSymlinkEscape covers a container that mounts the
+// volume and plants a symlink pointing outside of it: reads and writes
+// through that link must be refused, while deleting the link itself works.
+func TestFilesHandlerRejectsSymlinkEscape(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("top secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	volDir := filepath.Join(dir, "default", "data")
+	if err := os.MkdirAll(volDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(volDir, "escape")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	srv := httptest.NewServer(NewFilesHandler(dir))
+	defer srv.Close()
+
+	readResp, err := http.Get(srv.URL + "/files/read?namespace=default&name=data&path=escape/secret.txt")
+	if err != nil {
+		t.Fatalf("read request: %v", err)
+	}
+	readResp.Body.Close()
+	if readResp.StatusCode == http.StatusOK {
+		t.Fatal("read through an escaping symlink succeeded, want rejection")
+	}
+
+	writeReq, _ := http.NewRequest(http.MethodPut, srv.URL+"/files/write?namespace=default&name=data&path=escape/secret.txt", bytes.NewBufferString("pwned"))
+	writeResp, err := http.DefaultClient.Do(writeReq)
+	if err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	writeResp.Body.Close()
+	if writeResp.StatusCode == http.StatusNoContent {
+		t.Fatal("write through an escaping symlink succeeded, want rejection")
+	}
+	if b, _ := os.ReadFile(secret); string(b) != "top secret" {
+		t.Fatalf("file outside the volume was modified: %q", b)
+	}
+
+	delReq, _ := http.NewRequest(http.MethodDelete, srv.URL+"/files/delete?namespace=default&name=data&path=escape", nil)
+	delResp, err := http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatalf("delete request: %v", err)
+	}
+	delResp.Body.Close()
+	if delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete of the symlink itself: status = %d, want 204", delResp.StatusCode)
+	}
+	if _, err := os.Stat(secret); err != nil {
+		t.Fatalf("deleting the symlink removed its target: %v", err)
 	}
 }

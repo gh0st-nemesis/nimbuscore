@@ -2,13 +2,16 @@ package dashboard
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,14 +44,24 @@ type Config struct {
 	SecretSvc          v1.SecretServiceServer
 	GithubClientID     string
 	GithubClientSecret string
+	// AgentTLS is the client TLS config used to reach each node's agent log
+	// and files endpoints (mTLS, see identity.SVID.ClientTLSConfig). Nil
+	// falls back to plain HTTP, which only tests should rely on.
+	AgentTLS *tls.Config
 
-	github *githubOAuth
+	github      *githubOAuth
+	agentClient *http.Client
 }
 
 func NewHandler(cfg Config) (http.Handler, error) {
 	static, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		return nil, err
+	}
+
+	cfg.agentClient = http.DefaultClient
+	if cfg.AgentTLS != nil {
+		cfg.agentClient = &http.Client{Transport: &http.Transport{TLSClientConfig: cfg.AgentTLS}}
 	}
 
 	sess := newSessionAuth(cfg.Username, cfg.Password, static)
@@ -206,14 +219,18 @@ func (cfg Config) resolveNodeIP(ctx context.Context, nodeName string) (string, e
 
 // proxyToAgent forwards the incoming request (method, query string, and body)
 // to a node-local agent HTTP endpoint and streams the response back verbatim.
-func proxyToAgent(w http.ResponseWriter, r *http.Request, internalIP string, port int, path string) {
-	upstream := fmt.Sprintf("http://%s:%d%s?%s", internalIP, port, path, r.URL.RawQuery)
+func (cfg Config) proxyToAgent(w http.ResponseWriter, r *http.Request, internalIP string, port int, path string) {
+	scheme := "http"
+	if cfg.AgentTLS != nil {
+		scheme = "https"
+	}
+	upstream := fmt.Sprintf("%s://%s%s?%s", scheme, net.JoinHostPort(internalIP, strconv.Itoa(port)), path, r.URL.RawQuery)
 	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, upstream, r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	resp, err := http.DefaultClient.Do(upReq)
+	resp, err := cfg.agentClient.Do(upReq)
 	if err != nil {
 		http.Error(w, "fetch from node: "+err.Error(), http.StatusBadGateway)
 		return
@@ -259,7 +276,7 @@ func (cfg Config) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if port <= 0 {
 		port = 10250
 	}
-	proxyToAgent(w, r, internalIP, port, "/logs")
+	cfg.proxyToAgent(w, r, internalIP, port, "/logs")
 }
 
 // handleFiles proxies file-browser operations for a persistent volume to
@@ -315,7 +332,7 @@ func (cfg Config) handleFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proxyToAgent(w, r, internalIP, port, "/files/"+op)
+	cfg.proxyToAgent(w, r, internalIP, port, "/files/"+op)
 }
 
 // redactCloneTokens blanks any BuildSource.CloneToken before a Deployment is

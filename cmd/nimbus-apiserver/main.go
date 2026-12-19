@@ -232,6 +232,7 @@ func main() {
 		SecretSvc:          secretSvc,
 		GithubClientID:     *githubOAuthClientID,
 		GithubClientSecret: *githubOAuthClientSecret,
+		AgentTLS:           svid.ClientTLSConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/node/")),
 	})
 	if err != nil {
 		log.Fatalf("apiserver: dashboard: %v", err)

@@ -1,12 +1,16 @@
 package agent
 
 import (
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const maxFileWriteBytes = 8 << 20
@@ -18,43 +22,110 @@ type fileEntry struct {
 	ModTimeUnix int64  `json:"modTimeUnix"`
 }
 
-// resolveVolumePath maps a namespace/name volume identity plus a relative
-// path within it to an absolute path, rejecting anything that would escape
-// the volume's own directory.
-func resolveVolumePath(volumesDir, namespace, name, relPath string) (string, bool) {
-	if namespace == "" || name == "" {
-		return "", false
+// validPathElement reports whether s can be used as a single directory name
+// under the volumes (or logs) directory: a namespace or a volume/pod name.
+// Anything that could be interpreted as more than one path element, or as
+// a reference to the parent directory, is rejected outright, so the
+// identity part of a request can never move the base directory itself.
+func validPathElement(s string) bool {
+	if s == "" || s == "." || s == ".." || len(s) > 253 {
+		return false
 	}
-	volDir := filepath.Join(volumesDir, namespace, name)
-	full := filepath.Join(volDir, relPath)
+	return !strings.ContainsAny(s, "/\\\x00")
+}
 
-	cleanVolDir := filepath.Clean(volDir)
-	cleanFull := filepath.Clean(full)
-	rel, err := filepath.Rel(cleanVolDir, cleanFull)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
+// volumeRelPath turns the user-supplied path of a file inside a volume into
+// the relative form os.Root expects. A leading slash is accepted and
+// treated as the volume's root, matching what the dashboard sends.
+func volumeRelPath(p string) string {
+	p = strings.TrimLeft(filepath.ToSlash(p), "/")
+	if p == "" {
+		return "."
 	}
-	return cleanFull, true
+	return filepath.FromSlash(p)
+}
+
+// openVolume opens the directory of the namespace/name volume as an
+// os.Root. Every file operation then goes through that root, which refuses
+// any path that would resolve outside of it — including through a symlink
+// planted by the container that mounts the volume, which a purely lexical
+// check like filepath.Rel cannot catch (and the agent runs as root).
+func openVolume(volumesDir, namespace, name string) (*os.Root, error) {
+	if !validPathElement(namespace) || !validPathElement(name) {
+		return nil, errInvalidVolume
+	}
+	if err := os.MkdirAll(volumesDir, 0o755); err != nil {
+		return nil, err
+	}
+	base, err := os.OpenRoot(volumesDir)
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	rel := filepath.Join(namespace, name)
+	if err := base.MkdirAll(rel, 0o755); err != nil {
+		return nil, err
+	}
+	return base.OpenRoot(rel)
+}
+
+var errInvalidVolume = errors.New("invalid namespace/name")
+
+// writeFSError maps a filesystem error to an HTTP status: 404 for a missing
+// file, 400 for a path os.Root refused (escape attempt), 500 otherwise.
+func writeFSError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errInvalidVolume):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, fs.ErrNotExist):
+		http.Error(w, "file not found", http.StatusNotFound)
+	case isPathEscape(err):
+		http.Error(w, "invalid path", http.StatusBadRequest)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// isPathEscape reports whether err is os.Root refusing a path that leaves
+// the root. The error is not exported, so match on its message.
+func isPathEscape(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "path escapes from parent")
 }
 
 func NewFilesHandler(volumesDir string) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/files/list", func(w http.ResponseWriter, r *http.Request) {
-		namespace := r.URL.Query().Get("namespace")
-		name := r.URL.Query().Get("name")
-		volDir, ok := resolveVolumePath(volumesDir, namespace, name, ".")
-		if !ok {
-			http.Error(w, "invalid namespace/name", http.StatusBadRequest)
-			return
+	// withVolume opens the requested volume and, when needsPath is set,
+	// insists on a non-empty file path, so each handler below only deals
+	// with an already-validated root and relative path.
+	withVolume := func(needsPath bool, fn func(w http.ResponseWriter, r *http.Request, root *os.Root, rel string)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			rel := volumeRelPath(q.Get("path"))
+			if needsPath && rel == "." {
+				http.Error(w, "invalid namespace/name/path", http.StatusBadRequest)
+				return
+			}
+			root, err := openVolume(volumesDir, q.Get("namespace"), q.Get("name"))
+			if err != nil {
+				writeFSError(w, err)
+				return
+			}
+			defer root.Close()
+			fn(w, r, root, rel)
 		}
-		if err := os.MkdirAll(volDir, 0o755); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		entries, err := os.ReadDir(volDir)
+	}
+
+	mux.HandleFunc("/files/list", withVolume(false, func(w http.ResponseWriter, r *http.Request, root *os.Root, rel string) {
+		dir, err := root.Open(rel)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeFSError(w, err)
+			return
+		}
+		defer dir.Close()
+		entries, err := dir.ReadDir(-1)
+		if err != nil {
+			writeFSError(w, err)
 			return
 		}
 		out := make([]fileEntry, 0, len(entries))
@@ -72,41 +143,21 @@ func NewFilesHandler(volumesDir string) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out) //nolint:errcheck
-	})
+	}))
 
-	mux.HandleFunc("/files/read", func(w http.ResponseWriter, r *http.Request) {
-		namespace := r.URL.Query().Get("namespace")
-		name := r.URL.Query().Get("name")
-		path := r.URL.Query().Get("path")
-		full, ok := resolveVolumePath(volumesDir, namespace, name, path)
-		if !ok || path == "" {
-			http.Error(w, "invalid namespace/name/path", http.StatusBadRequest)
-			return
-		}
-		b, err := os.ReadFile(full)
+	mux.HandleFunc("/files/read", withVolume(true, func(w http.ResponseWriter, r *http.Request, root *os.Root, rel string) {
+		b, err := root.ReadFile(rel)
 		if err != nil {
-			if os.IsNotExist(err) {
-				http.Error(w, "file not found", http.StatusNotFound)
-				return
-			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeFSError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write(b) //nolint:errcheck
-	})
+	}))
 
-	mux.HandleFunc("/files/write", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/files/write", withVolume(true, func(w http.ResponseWriter, r *http.Request, root *os.Root, rel string) {
 		if r.Method != http.MethodPut && r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		namespace := r.URL.Query().Get("namespace")
-		name := r.URL.Query().Get("name")
-		path := r.URL.Query().Get("path")
-		full, ok := resolveVolumePath(volumesDir, namespace, name, path)
-		if !ok || path == "" {
-			http.Error(w, "invalid namespace/name/path", http.StatusBadRequest)
 			return
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxFileWriteBytes+1))
@@ -118,56 +169,62 @@ func NewFilesHandler(volumesDir string) http.Handler {
 			http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+		if parent := filepath.Dir(rel); parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				writeFSError(w, err)
+				return
+			}
 		}
-		if err := os.WriteFile(full, body, 0o644); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := root.WriteFile(rel, body, 0o644); err != nil {
+			writeFSError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
-	mux.HandleFunc("/files/delete", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/files/delete", withVolume(true, func(w http.ResponseWriter, r *http.Request, root *os.Root, rel string) {
 		if r.Method != http.MethodDelete {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		namespace := r.URL.Query().Get("namespace")
-		name := r.URL.Query().Get("name")
-		path := r.URL.Query().Get("path")
-		full, ok := resolveVolumePath(volumesDir, namespace, name, path)
-		if !ok || path == "" {
-			http.Error(w, "invalid namespace/name/path", http.StatusBadRequest)
-			return
-		}
-		info, err := os.Stat(full)
+		// Lstat, not Stat: deleting a symlink removes the link itself, and
+		// must not be refused (or followed) because of where it points.
+		info, err := root.Lstat(rel)
 		if err != nil {
-			if os.IsNotExist(err) {
-				http.Error(w, "file not found", http.StatusNotFound)
-				return
-			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeFSError(w, err)
 			return
 		}
 		if info.IsDir() {
 			http.Error(w, "cannot delete a directory", http.StatusBadRequest)
 			return
 		}
-		if err := os.Remove(full); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if err := root.Remove(rel); err != nil {
+			writeFSError(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 
 	return mux
 }
 
-func StartFilesServer(addr, volumesDir string) error {
-	srv := &http.Server{Addr: addr, Handler: NewFilesHandler(volumesDir)}
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+// StartFilesServer serves the volume files API on addr. With a non-nil
+// tlsConfig (the production path, see identity.SVID.MTLSServerConfig) it
+// only accepts mutually authenticated TLS connections; nil serves plain
+// HTTP and exists for tests only.
+func StartFilesServer(addr, volumesDir string, tlsConfig *tls.Config) error {
+	return serveHTTP(addr, NewFilesHandler(volumesDir), tlsConfig)
+}
+
+func serveHTTP(addr string, h http.Handler, tlsConfig *tls.Config) error {
+	srv := &http.Server{Addr: addr, Handler: h, TLSConfig: tlsConfig, ReadHeaderTimeout: 10 * time.Second}
+	var err error
+	if tlsConfig != nil {
+		err = srv.ListenAndServeTLS("", "")
+	} else {
+		err = srv.ListenAndServe()
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
