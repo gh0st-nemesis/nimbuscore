@@ -1,3 +1,11 @@
+// Package netpolicy evaluates NetworkPolicy objects: whether traffic from
+// a pod with sourceLabels to a pod with destLabels on protocol/port is
+// allowed.
+//
+// EXPERIMENTAL: nothing enforces these decisions yet. NetworkPolicy objects
+// are stored and served by the API, but no dataplane (the eBPF one planned
+// in the design document) consults this package, so pods can reach each
+// other regardless of the policies defined.
 package netpolicy
 
 import (

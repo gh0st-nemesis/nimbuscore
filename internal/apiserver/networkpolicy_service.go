@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"log"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,6 +27,7 @@ func (svc *networkPolicyService) CreateNetworkPolicy(ctx context.Context, req *v
 	if meta.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "network_policy.metadata.name is required")
 	}
+	log.Printf("apiserver: NetworkPolicy %s/%s stored — note that network policies are not enforced yet (no dataplane)", meta.GetNamespace(), meta.GetName())
 	if err := svc.policies.Put(ctx, meta.GetNamespace(), meta.GetName(), np); err != nil {
 		return nil, status.Errorf(codes.Internal, "create network policy: %v", err)
 	}

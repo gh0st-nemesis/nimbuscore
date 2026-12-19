@@ -6,9 +6,10 @@
 <p align="center"><b>Orchestrateur de conteneurs, en Go, façon Kubernetes</b></p>
 
 <p align="center">
+  <a href="https://github.com/gh0st-nemesis/nimbuscore/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gh0st-nemesis/nimbuscore/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/gh0st-nemesis/nimbuscore/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/gh0st-nemesis/nimbuscore?label=release&color=blue"></a>
   <img alt="Go" src="https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white">
-  <img alt="Status" src="https://img.shields.io/badge/status-stable-brightgreen">
+  <img alt="Status" src="https://img.shields.io/badge/status-alpha-orange">
   <img alt="Platform" src="https://img.shields.io/badge/platform-linux%2Famd64-lightgrey">
   <img alt="containerd" src="https://img.shields.io/badge/requires-containerd-575757?logo=containerd&logoColor=white">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
@@ -141,6 +142,76 @@ Autres commandes utiles :
 ```bash
 nimbusctl get pods
 nimbusctl get deployments
+nimbusctl describe deployment api          # objet complet en JSON (réutilisable par apply)
+nimbusctl edit deployment api              # édite dans $EDITOR et applique
+nimbusctl logs web --tail 100              # logs d'un pod (--build : logs de construction de l'image)
 nimbusctl delete pod web
 nimbusctl run api --image=alpine:v1 --replicas=3 -- sleep 3600   # un Deployment
 ```
+
+## Haute disponibilité
+
+Plusieurs `nimbus-apiserver` peuvent former un cluster Raft (`-bootstrap` sur le premier,
+`-join-api-addr=<leader>:7443` sur les suivants). Une écriture reçue par un follower (via nimbusctl,
+un agent ou son dashboard) est transmise automatiquement au leader. Chaque réplique annonce aux
+autres l'adresse gRPC où la joindre : par défaut l'hôte de `-raft-addr` avec le port de `-api-addr`,
+modifiable avec `-advertise-api-addr`.
+
+## Sécurité réseau entre composants
+
+- Toutes les communications gRPC passent en mTLS avec des identités SPIFFE émises par la CA interne,
+  sauf l'enrôlement initial, qui obtient ce certificat en présentant le join token.
+- Les endpoints HTTP de l'agent (`:10250` logs, `:10251` fichiers des volumes) n'acceptent que le
+  certificat du control plane : `nimbusctl logs` passe donc par l'apiserver.
+- Les valeurs du store sont chiffrées au repos. La clé est tournée toutes les 24 h
+  (`-secret-key-rotation-interval`) : les clés de données sont répliquées dans Raft et chiffrées par
+  la clé maîtresse générée au bootstrap.
+
+## Mettre à jour depuis 0.1.0
+
+- Mettre à jour **l'apiserver et tous les agents ensemble** : les endpoints logs et fichiers de
+  l'agent passent en mTLS, et une version mélangée casse l'onglet Files et les logs.
+- `nimbus-apiserver` refuse désormais de démarrer sans `-dashboard-password`, ou si
+  `apiserver.env` contient encore `CHANGEME`.
+- 0.1.0 perdait la clé de chiffrement tournée à chaque redémarrage : un apiserver 0.1.0 qui a tourné
+  plus de 24 h ne pourra plus relire ses données après redémarrage, même avec cette version. Exporter
+  d'abord ce qui compte (`nimbusctl describe …`) avant de le redémarrer.
+
+## État d'avancement
+
+Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
+
+| Domaine | État |
+|---|---|
+| Control plane Raft, API gRPC/Protobuf, redirection vers le leader | ✅ |
+| Identités SPIFFE, mTLS partout, RBAC refusé par défaut | ✅ |
+| Admission (sécurité, quotas, politiques CEL, signature d'image) | ✅ (signature ECDSA maison, pas cosign/sigstore) |
+| Pods containerd, Deployments, Services NodePort, self-healing | ✅ |
+| Build depuis Git (Dockerfile ou détection Node/statique), OAuth GitHub | ✅ |
+| Volumes persistants (driver CSI hostpath) | ✅ (un seul nœud par volume) |
+| Secrets chiffrés au repos, rotation de clé | ✅ |
+| Autoscaling horizontal (HPA) | ✅ (pas de VPA ni d'autoscaling des nœuds) |
+| Observabilité OpenTelemetry | ✅ |
+| WASM/WASI (wazero) | ✅ |
+| GitOps (sync de manifests Deployment) | ✅ |
+| Sauvegarde / restauration | ✅ (API gRPC ; pas encore de commande nimbusctl) |
+| FinOps (estimation des coûts) | ✅ |
+| Politiques réseau | ⚠️ expérimental : stockées et évaluables, **pas appliquées** (pas de dataplane) |
+| Mesh | ⚠️ partiel : retries et circuit breaker agent → control plane uniquement |
+| Fédération multi-cluster | ⚠️ partiel : registre de clusters et liste des pods fédérés |
+| Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu |
+| Pipeline CI/CD intégré avec rollback automatique | ❌ prévu |
+| Nœuds Windows / macOS | ❌ prévu (Linux amd64 uniquement) |
+
+## Développement
+
+```bash
+make build      # binaires dans ./bin
+make test       # tests (make test-race avec le détecteur de courses)
+make lint       # gofmt + go vet
+make proto      # régénère api/v1/*.pb.go
+make deb        # construit le .deb
+```
+
+La CI (GitHub Actions) lance gofmt, build, vet, tests avec `-race` et govulncheck sur chaque push et
+chaque PR. Pousser un tag `vX.Y.Z` construit le `.deb` et le publie dans une release.
