@@ -86,7 +86,14 @@ func TestRotateEncryptionKeyKeepsDataReadableThenDropsOldKey(t *testing.T) {
 	if _, err := decryptValue(keyA, rawAfter); err == nil {
 		t.Fatal("the old key can still decrypt data after ReencryptAll — rotation did not complete")
 	}
-	if _, err := decryptValue(keyB, rawAfter); err != nil {
+	id, payload, ok := splitEnvelope(rawAfter)
+	if !ok {
+		t.Fatal("post-rotation value is not in the data-key envelope format")
+	}
+	if id != s.fsm.currentKeyID() {
+		t.Errorf("post-rotation value sealed with key %s, want the current key %s", id, s.fsm.currentKeyID())
+	}
+	if _, err := decryptValue(keyB, payload); err != nil {
 		t.Fatalf("expected keyB to decrypt the post-rotation ciphertext: %v", err)
 	}
 }

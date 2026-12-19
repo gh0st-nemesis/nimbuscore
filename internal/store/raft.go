@@ -45,9 +45,12 @@ type RaftStore struct {
 	fsm       *fsm
 	logStore  *raftboltdb.BoltStore
 
-	keyMu      sync.RWMutex
-	encKey     []byte
-	prevEncKey []byte
+	// masterKey wraps the data keys of the keyring (see keyring.go); it
+	// is the key persisted at bootstrap and never changes.
+	masterKey []byte
+
+	dataKeyMu sync.Mutex
+	dataKeys  map[string][]byte // unwrapped data keys, by ID
 }
 
 func NewRaftStore(cfg RaftConfig) (*RaftStore, error) {
@@ -82,7 +85,7 @@ func NewRaftStore(cfg RaftConfig) (*RaftStore, error) {
 		return nil, fmt.Errorf("store: create log store: %w", err)
 	}
 
-	f := &fsm{data: make(map[string][]byte)}
+	f := &fsm{data: make(map[string][]byte), keyring: make(map[string][]byte)}
 
 	raftCfg := raft.DefaultConfig()
 	raftCfg.LocalID = raft.ServerID(cfg.NodeID)
@@ -107,7 +110,7 @@ func NewRaftStore(cfg RaftConfig) (*RaftStore, error) {
 		}
 	}
 
-	return &RaftStore{raft: r, transport: transport, fsm: f, logStore: logStore, encKey: cfg.EncryptionKey}, nil
+	return &RaftStore{raft: r, transport: transport, fsm: f, logStore: logStore, masterKey: cfg.EncryptionKey, dataKeys: make(map[string][]byte)}, nil
 }
 
 func (s *RaftStore) IsLeader() bool {
@@ -145,6 +148,9 @@ func (s *RaftStore) apply(cmd command) error {
 }
 
 func (s *RaftStore) Get(_ context.Context, key string) ([]byte, error) {
+	if isInternalKey(key) {
+		return nil, ErrNotFound
+	}
 	stored, err := s.fsm.get(key)
 	if err != nil {
 		return nil, err
@@ -168,6 +174,9 @@ func (s *RaftStore) List(_ context.Context, prefix string) (map[string][]byte, e
 	stored := s.fsm.list(prefix)
 	out := make(map[string][]byte, len(stored))
 	for k, v := range stored {
+		if isInternalKey(k) {
+			continue
+		}
 		plain, err := s.decrypt(v)
 		if err != nil {
 			return nil, fmt.Errorf("store: decrypt %s: %w", k, err)
@@ -178,47 +187,94 @@ func (s *RaftStore) List(_ context.Context, prefix string) (map[string][]byte, e
 }
 
 func (s *RaftStore) encrypt(plaintext []byte) ([]byte, error) {
-	s.keyMu.RLock()
-	key := s.encKey
-	s.keyMu.RUnlock()
-
-	if len(key) == 0 {
+	if len(s.masterKey) == 0 {
 		return plaintext, nil
 	}
-	return encryptValue(key, plaintext)
+	id := s.fsm.currentKeyID()
+	if id == "" {
+		// No rotation yet: keep the pre-keyring format.
+		return encryptValue(s.masterKey, plaintext)
+	}
+	dataKey, err := s.dataKey(id)
+	if err != nil {
+		return nil, err
+	}
+	return sealEnvelope(id, dataKey, plaintext)
 }
 
 func (s *RaftStore) decrypt(stored []byte) ([]byte, error) {
-	s.keyMu.RLock()
-	key, prevKey := s.encKey, s.prevEncKey
-	s.keyMu.RUnlock()
-
-	if len(key) == 0 {
+	if len(s.masterKey) == 0 {
 		return stored, nil
 	}
-	plain, err := decryptValue(key, stored)
-	if err == nil {
-		return plain, nil
+	id, payload, ok := splitEnvelope(stored)
+	if !ok {
+		return decryptValue(s.masterKey, stored)
 	}
-	if len(prevKey) > 0 {
-		if plain, prevErr := decryptValue(prevKey, stored); prevErr == nil {
-			return plain, nil
-		}
+	dataKey, err := s.dataKey(id)
+	if err != nil {
+		return nil, err
 	}
-	return nil, err
+	return decryptValue(dataKey, payload)
 }
 
+// dataKey returns the unwrapped data key with the given ID, from the cache
+// or by unwrapping its keyring entry with the master key.
+func (s *RaftStore) dataKey(id string) ([]byte, error) {
+	s.dataKeyMu.Lock()
+	defer s.dataKeyMu.Unlock()
+	if k, ok := s.dataKeys[id]; ok {
+		return k, nil
+	}
+	wrapped, ok := s.fsm.wrappedKey(id)
+	if !ok {
+		return nil, fmt.Errorf("%w %s", errUnknownDataKey, id)
+	}
+	k, err := decryptValue(s.masterKey, wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("store: unwrap data key %s: %w", id, err)
+	}
+	s.dataKeys[id] = k
+	return k, nil
+}
+
+// RotateEncryptionKey makes newKey the data key used for every subsequent
+// write. The key is stored in the replicated keyring, wrapped by the master
+// key, so every replica can read what is written with it, and so can this
+// one after a restart. Existing values keep their key until ReencryptAll.
 func (s *RaftStore) RotateEncryptionKey(newKey []byte) error {
 	if len(newKey) != EncryptionKeySize {
 		return fmt.Errorf("store: encryption key must be %d bytes, got %d", EncryptionKeySize, len(newKey))
 	}
-	s.keyMu.Lock()
-	defer s.keyMu.Unlock()
-	s.prevEncKey = s.encKey
-	s.encKey = newKey
+	if len(s.masterKey) == 0 {
+		return errors.New("store: encryption at rest is disabled (no master key), nothing to rotate")
+	}
+	id := newKeyID(time.Now())
+	if cur := s.fsm.currentKeyID(); id <= cur {
+		// Clock went backwards: stay strictly after the current key.
+		id = newKeyID(time.Unix(0, int64(mustParseKeyID(cur))+1))
+	}
+	wrapped, err := encryptValue(s.masterKey, newKey)
+	if err != nil {
+		return err
+	}
+	if err := s.apply(command{Op: "put", Key: keyringPrefix + id, Value: wrapped}); err != nil {
+		return fmt.Errorf("store: persist rotated data key: %w", err)
+	}
+	s.dataKeyMu.Lock()
+	s.dataKeys[id] = append([]byte(nil), newKey...)
+	s.dataKeyMu.Unlock()
 	return nil
 }
 
+func mustParseKeyID(id string) uint64 {
+	var v uint64
+	fmt.Sscanf(id, "%x", &v) //nolint:errcheck
+	return v
+}
+
+// ReencryptAll rewrites every value under the current data key, then drops
+// the data keys nothing should reference anymore (all but the newest
+// keysToKeep).
 func (s *RaftStore) ReencryptAll(ctx context.Context) (int, error) {
 	all, err := s.List(ctx, "")
 	if err != nil {
@@ -233,9 +289,14 @@ func (s *RaftStore) ReencryptAll(ctx context.Context) (int, error) {
 		count++
 	}
 
-	s.keyMu.Lock()
-	s.prevEncKey = nil
-	s.keyMu.Unlock()
+	for _, id := range s.fsm.staleKeyIDs() {
+		if err := s.apply(command{Op: "delete", Key: keyringPrefix + id}); err != nil {
+			return count, fmt.Errorf("store: drop stale data key %s: %w", id, err)
+		}
+		s.dataKeyMu.Lock()
+		delete(s.dataKeys, id)
+		s.dataKeyMu.Unlock()
+	}
 
 	return count, nil
 }
@@ -243,6 +304,9 @@ func (s *RaftStore) ReencryptAll(ctx context.Context) (int, error) {
 type fsm struct {
 	mu   sync.RWMutex
 	data map[string][]byte
+	// keyring indexes the data-key entries of data (keyringPrefix + ID ->
+	// wrapped key), so finding the current key doesn't scan every value.
+	keyring map[string][]byte
 }
 
 func (f *fsm) Apply(raftLog *raft.Log) any {
@@ -256,9 +320,11 @@ func (f *fsm) Apply(raftLog *raft.Log) any {
 	switch cmd.Op {
 	case "put":
 		f.data[cmd.Key] = cmd.Value
+		f.indexKeyringLocked(cmd.Key, cmd.Value, false)
 	case "delete":
 		_, existed := f.data[cmd.Key]
 		delete(f.data, cmd.Key)
+		f.indexKeyringLocked(cmd.Key, nil, true)
 		if existed {
 			log.Printf("store: applied delete for %q (raft index=%d term=%d)", cmd.Key, raftLog.Index, raftLog.Term)
 		}
@@ -304,6 +370,10 @@ func (f *fsm) Restore(rc io.ReadCloser) error {
 	}
 	f.mu.Lock()
 	f.data = data
+	f.keyring = make(map[string][]byte)
+	for k, v := range data {
+		f.indexKeyringLocked(k, v, false)
+	}
 	f.mu.Unlock()
 	return nil
 }
