@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -51,7 +52,13 @@ type RaftStore struct {
 
 	dataKeyMu sync.Mutex
 	dataKeys  map[string][]byte // unwrapped data keys, by ID
+
+	forwarder atomic.Pointer[Forwarder]
 }
+
+// Forwarder sends an encoded command to the current leader, which applies
+// it with ApplyForwarded. See SetForwarder.
+type Forwarder func(ctx context.Context, leaderID string, cmd []byte) error
 
 func NewRaftStore(cfg RaftConfig) (*RaftStore, error) {
 	if cfg.NodeID == "" {
@@ -136,15 +143,77 @@ func (s *RaftStore) Shutdown() error {
 	return s.logStore.Close()
 }
 
-func (s *RaftStore) apply(cmd command) error {
-	if !s.IsLeader() {
-		return ErrNotLeader
-	}
+// SetForwarder makes writes on a follower transparent: instead of failing
+// with ErrNotLeader, the encoded command is handed to fwd along with the
+// leader's node ID. Values are encrypted before forwarding, so the command
+// is exactly what the leader would have appended itself.
+func (s *RaftStore) SetForwarder(fwd Forwarder) {
+	s.forwarder.Store(&fwd)
+}
+
+// LeaderID is the Raft server ID (the apiserver -node-id) of the current
+// leader, or "" while there is none.
+func (s *RaftStore) LeaderID() string {
+	_, id := s.raft.LeaderWithID()
+	return string(id)
+}
+
+func (s *RaftStore) apply(ctx context.Context, cmd command) error {
 	b, err := json.Marshal(cmd)
 	if err != nil {
 		return err
 	}
-	return s.raft.Apply(b, 10*time.Second).Error()
+	if s.IsLeader() {
+		return s.raft.Apply(b, 10*time.Second).Error()
+	}
+	fwd := s.forwarder.Load()
+	if fwd == nil {
+		return ErrNotLeader
+	}
+	leaderID := s.LeaderID()
+	if leaderID == "" {
+		return fmt.Errorf("%w (no leader elected yet)", ErrNotLeader)
+	}
+	return (*fwd)(ctx, leaderID, b)
+}
+
+// ApplyForwarded appends a command forwarded by a follower's Forwarder. It
+// never forwards again: if this node has lost leadership in the meantime it
+// returns ErrNotLeader and the follower retries against the new leader.
+func (s *RaftStore) ApplyForwarded(cmd []byte) error {
+	var c command
+	if err := json.Unmarshal(cmd, &c); err != nil {
+		return fmt.Errorf("store: invalid forwarded command: %w", err)
+	}
+	if c.Op != "put" && c.Op != "delete" {
+		return fmt.Errorf("store: invalid forwarded command op %q", c.Op)
+	}
+	if !s.IsLeader() {
+		return ErrNotLeader
+	}
+	return s.raft.Apply(cmd, 10*time.Second).Error()
+}
+
+// apiAddrPrefix records, for each apiserver replica, the gRPC address the
+// other replicas can reach it on (internal, hidden from Get/List).
+const apiAddrPrefix = "\x00nimbus/apiservers/"
+
+// RegisterAPIAddr records nodeID's advertised gRPC address, if it changed.
+// On a follower the write goes through the Forwarder like any other.
+func (s *RaftStore) RegisterAPIAddr(ctx context.Context, nodeID, addr string) error {
+	if cur, ok := s.APIAddr(nodeID); ok && cur == addr {
+		return nil
+	}
+	return s.apply(ctx, command{Op: "put", Key: apiAddrPrefix + nodeID, Value: []byte(addr)})
+}
+
+// APIAddr returns the advertised gRPC address of apiserver nodeID.
+func (s *RaftStore) APIAddr(nodeID string) (string, bool) {
+	v, err := s.fsm.get(apiAddrPrefix + nodeID)
+	if err != nil {
+		return "", false
+	}
+	return string(v), true
 }
 
 func (s *RaftStore) Get(_ context.Context, key string) ([]byte, error) {
@@ -158,16 +227,16 @@ func (s *RaftStore) Get(_ context.Context, key string) ([]byte, error) {
 	return s.decrypt(stored)
 }
 
-func (s *RaftStore) Put(_ context.Context, key string, value []byte) error {
+func (s *RaftStore) Put(ctx context.Context, key string, value []byte) error {
 	stored, err := s.encrypt(value)
 	if err != nil {
 		return err
 	}
-	return s.apply(command{Op: "put", Key: key, Value: stored})
+	return s.apply(ctx, command{Op: "put", Key: key, Value: stored})
 }
 
-func (s *RaftStore) Delete(_ context.Context, key string) error {
-	return s.apply(command{Op: "delete", Key: key})
+func (s *RaftStore) Delete(ctx context.Context, key string) error {
+	return s.apply(ctx, command{Op: "delete", Key: key})
 }
 
 func (s *RaftStore) List(_ context.Context, prefix string) (map[string][]byte, error) {
@@ -257,7 +326,7 @@ func (s *RaftStore) RotateEncryptionKey(newKey []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := s.apply(command{Op: "put", Key: keyringPrefix + id, Value: wrapped}); err != nil {
+	if err := s.apply(context.Background(), command{Op: "put", Key: keyringPrefix + id, Value: wrapped}); err != nil {
 		return fmt.Errorf("store: persist rotated data key: %w", err)
 	}
 	s.dataKeyMu.Lock()
@@ -290,7 +359,7 @@ func (s *RaftStore) ReencryptAll(ctx context.Context) (int, error) {
 	}
 
 	for _, id := range s.fsm.staleKeyIDs() {
-		if err := s.apply(command{Op: "delete", Key: keyringPrefix + id}); err != nil {
+		if err := s.apply(ctx, command{Op: "delete", Key: keyringPrefix + id}); err != nil {
 			return count, fmt.Errorf("store: drop stale data key %s: %w", id, err)
 		}
 		s.dataKeyMu.Lock()

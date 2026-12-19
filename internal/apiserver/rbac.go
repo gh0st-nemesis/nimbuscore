@@ -65,6 +65,8 @@ var methodResourceVerb = map[string]struct{ Resource, Verb string }{
 
 	"/nimbuscore.v1.AdminService/JoinRaft": {"admin", "join"},
 
+	raftForwardApplyMethod: {"admin", "apply"},
+
 	"/nimbuscore.v1.FinOpsService/GetCostReport": {"finops", "get"},
 }
 

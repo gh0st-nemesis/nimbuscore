@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -54,6 +55,7 @@ func main() {
 	nodeID := fs.String("node-id", defaultNodeID(), "unique Raft node ID for this replica")
 	apiAddr := fs.String("api-addr", ":7443", "gRPC API listen address")
 	raftAddr := fs.String("raft-addr", "127.0.0.1:7946", "Raft transport bind address; must be reachable by other replicas")
+	advertiseAPIAddr := fs.String("advertise-api-addr", "", "gRPC address other replicas use to reach this one, for forwarding writes to the Raft leader (default: host of -raft-addr + port of -api-addr)")
 	dataDir := fs.String("data-dir", "./data", "directory for the Raft log, stable store, and snapshots")
 	trustDomain := fs.String("trust-domain", "nimbuscore.local", "SPIFFE trust domain (bootstrap only)")
 	bootstrap := fs.Bool("bootstrap", false, "bootstrap a brand-new cluster — first replica only")
@@ -168,6 +170,22 @@ func main() {
 		TLSConfig:       svid.ServerTLSConfig(),
 		AuthInterceptor: apiserver.AuthInterceptor(expectMember, authz),
 	})
+
+	// Writes reaching a follower (gRPC calls or this replica's dashboard)
+	// are forwarded to the leader instead of failing with "not the raft
+	// leader".
+	advertise, err := resolveAdvertiseAPIAddr(*advertiseAPIAddr, *apiAddr, *raftAddr)
+	if err != nil {
+		log.Fatalf("apiserver: %v", err)
+	}
+	forwarder := apiserver.NewForwarder(raftStore, svid.ClientTLSConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/control-plane/")))
+	defer forwarder.Close()
+	raftStore.SetForwarder(func(ctx context.Context, leaderID string, cmd []byte) error {
+		return forwarder.Forward(ctx, leaderID, cmd, raftStore.LeaderID)
+	})
+	apiserver.RegisterRaftForwardService(srv.GRPCServer(), raftStore)
+	go keepAPIAddrRegistered(ctx, raftStore, *nodeID, advertise)
+	log.Printf("apiserver: advertising gRPC address %s to other replicas", advertise)
 
 	nodes := registry.New(raftStore, "nodes", func() *v1.Node { return &v1.Node{} })
 	deployments := registry.New(raftStore, "deployments", func() *v1.Deployment { return &v1.Deployment{} })
@@ -398,6 +416,47 @@ func loadImageVerifier(trustFile, pubKeyFile string, insecureSkip bool) (admissi
 		log.Fatalf("apiserver: load image trust file: %v", err)
 	}
 	return imagesign.NewKeyVerifier(pub, tf), pub
+}
+
+// resolveAdvertiseAPIAddr returns the gRPC address other replicas should
+// dial: the explicit flag if set, else the -raft-addr host (which already
+// has to be reachable by them) with the -api-addr port.
+func resolveAdvertiseAPIAddr(explicit, apiAddr, raftAddr string) (string, error) {
+	if explicit != "" {
+		return explicit, nil
+	}
+	_, apiPort, err := net.SplitHostPort(apiAddr)
+	if err != nil {
+		return "", fmt.Errorf("parse -api-addr %q: %w", apiAddr, err)
+	}
+	raftHost, _, err := net.SplitHostPort(raftAddr)
+	if err != nil {
+		return "", fmt.Errorf("parse -raft-addr %q: %w", raftAddr, err)
+	}
+	if ip := net.ParseIP(raftHost); raftHost == "" || (ip != nil && ip.IsUnspecified()) {
+		return "", fmt.Errorf("cannot derive an address other replicas can reach from -raft-addr %q: set -advertise-api-addr", raftAddr)
+	}
+	return net.JoinHostPort(raftHost, apiPort), nil
+}
+
+// keepAPIAddrRegistered records this replica's advertised address in the
+// replicated store, retrying until it sticks (a fresh follower may not
+// know the leader yet), then re-checking periodically.
+func keepAPIAddrRegistered(ctx context.Context, st *store.RaftStore, nodeID, addr string) {
+	interval := 2 * time.Second
+	for {
+		if err := st.RegisterAPIAddr(ctx, nodeID, addr); err != nil {
+			log.Printf("apiserver: register advertised address (will retry): %v", err)
+			interval = 2 * time.Second
+		} else {
+			interval = 30 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
 }
 
 func splitCSV(s string) []string {

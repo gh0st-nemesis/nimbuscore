@@ -18,9 +18,10 @@ import (
 // routingStore stands in for what a resilient client of the cluster must do:
 // find whoever currently holds Raft leadership and retry through them, since
 // only the leader accepts writes and leadership moves whenever a node dies.
-// nimbus-apiserver itself does no such forwarding today (there's exactly one
-// apiserver instance per store in production, colocated with its own Raft
-// node), so this is deliberately test-only plumbing, not a production shim.
+// In production, nimbus-apiserver forwards follower writes to the leader at
+// the store level (store.RaftStore.SetForwarder, apiserver.Forwarder); this
+// test exercises the reconcilers against raw RaftStores without that gRPC
+// plumbing, so it routes writes itself.
 type routingStore struct {
 	mu   sync.RWMutex
 	live []*store.RaftStore
