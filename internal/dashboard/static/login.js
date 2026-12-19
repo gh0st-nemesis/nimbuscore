@@ -23,7 +23,14 @@ document.getElementById("login-form").addEventListener("submit", async (ev) => {
       window.location.href = "/";
       return;
     }
-    errorEl.textContent = resp.status === 401 ? "Invalid username or password" : "Sign-in failed, please try again";
+    if (resp.status === 401) {
+      errorEl.textContent = "Invalid username or password";
+    } else if (resp.status === 429) {
+      const wait = Math.ceil(Number(resp.headers.get("Retry-After") || "60") / 60);
+      errorEl.textContent = `Too many failed attempts — try again in ${wait} min`;
+    } else {
+      errorEl.textContent = "Sign-in failed, please try again";
+    }
     card.classList.remove("shake");
     void card.offsetWidth;
     card.classList.add("shake");

@@ -21,23 +21,35 @@ const (
 
 // sessionAuth replaces raw HTTP Basic Auth with a signed session cookie, so
 // the dashboard can present a real login page instead of the browser's
-// native credentials prompt. The signing secret is generated fresh at
-// process start (crypto/rand) and never persisted — a restart simply
-// invalidates every outstanding session, which is an acceptable trade-off
-// for a small single-admin dashboard and keeps this dependency-free.
+// native credentials prompt. Tokens are stateless: an HMAC over their
+// expiry, keyed by secret. With a persistent secret (Config.SessionSecret,
+// derived from the cluster's data key by nimbus-apiserver) sessions survive
+// a restart and are valid on every replica; without one, a random secret
+// is generated per process and a restart signs everyone out.
 type sessionAuth struct {
-	username string
-	password string
-	secret   []byte
-	static   fs.FS
+	username      string
+	password      string
+	secret        []byte
+	static        fs.FS
+	secureCookies bool
+	limiter       *loginLimiter
 }
 
-func newSessionAuth(username, password string, static fs.FS) *sessionAuth {
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		panic("dashboard: failed to generate session secret: " + err.Error())
+func newSessionAuth(username, password string, static fs.FS, secret []byte, secureCookies bool) *sessionAuth {
+	if len(secret) == 0 {
+		secret = make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			panic("dashboard: failed to generate session secret: " + err.Error())
+		}
 	}
-	return &sessionAuth{username: username, password: password, secret: secret, static: static}
+	return &sessionAuth{
+		username:      username,
+		password:      password,
+		secret:        secret,
+		static:        static,
+		secureCookies: secureCookies,
+		limiter:       newLoginLimiter(),
+	}
 }
 
 // issueToken returns "<expiryUnix>.<base64url(HMAC-SHA256(secret, expiryUnix))>".
@@ -133,6 +145,11 @@ func (s *sessionAuth) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	ip := clientIP(r)
+	if wait := s.limiter.retryAfter(ip); wait > 0 {
+		writeTooManyAttempts(w, wait)
+		return
+	}
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -144,14 +161,17 @@ func (s *sessionAuth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	userMatch := subtle.ConstantTimeCompare([]byte(req.Username), []byte(s.username)) == 1
 	passMatch := subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.password)) == 1
 	if !userMatch || !passMatch {
+		s.limiter.recordFailure(ip)
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
+	s.limiter.recordSuccess(ip)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    s.issueToken(),
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   s.secureCookies,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(sessionTTL.Seconds()),
 	})
@@ -168,6 +188,7 @@ func (s *sessionAuth) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   s.secureCookies,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})

@@ -16,7 +16,7 @@ import (
 func newTestSessionAuth() *sessionAuth {
 	return newSessionAuth("admin", "s3cret", fstest.MapFS{
 		"login.html": &fstest.MapFile{Data: []byte("<html>login</html>")},
-	})
+	}, nil, false)
 }
 
 func TestSessionTokenRoundTrip(t *testing.T) {
@@ -159,5 +159,79 @@ func TestRequireSessionAllowsValidCookie(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func postLogin(s *sessionAuth, remote, user, pass string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(`{"username":"`+user+`","password":"`+pass+`"}`))
+	req.RemoteAddr = remote
+	rec := httptest.NewRecorder()
+	s.handleLogin(rec, req)
+	return rec
+}
+
+func TestLoginLocksOutAfterRepeatedFailures(t *testing.T) {
+	s := newTestSessionAuth()
+	now := time.Unix(1_800_000_000, 0)
+	s.limiter.now = func() time.Time { return now }
+
+	for i := 0; i < s.limiter.maxFailures; i++ {
+		if rec := postLogin(s, "10.0.0.1:1234", "admin", "wrong"); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d, want 401", i, rec.Code)
+		}
+	}
+	// Locked out now, even with the right password.
+	rec := postLogin(s, "10.0.0.1:5555", "admin", "s3cret")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status after lockout = %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("429 response has no Retry-After header")
+	}
+	// Another client is not affected.
+	if rec := postLogin(s, "10.0.0.2:1234", "admin", "s3cret"); rec.Code != http.StatusNoContent {
+		t.Fatalf("other client: status = %d, want 204", rec.Code)
+	}
+	// After the lockout expires, the right password works again.
+	now = now.Add(s.limiter.lockout + time.Second)
+	if rec := postLogin(s, "10.0.0.1:1234", "admin", "s3cret"); rec.Code != http.StatusNoContent {
+		t.Fatalf("after lockout: status = %d, want 204", rec.Code)
+	}
+}
+
+func TestLoginSuccessResetsFailureCount(t *testing.T) {
+	s := newTestSessionAuth()
+	for i := 0; i < s.limiter.maxFailures-1; i++ {
+		postLogin(s, "10.0.0.1:1", "admin", "wrong")
+	}
+	if rec := postLogin(s, "10.0.0.1:1", "admin", "s3cret"); rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	for i := 0; i < s.limiter.maxFailures-1; i++ {
+		if rec := postLogin(s, "10.0.0.1:1", "admin", "wrong"); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d after a success: status = %d, want 401 (count should have been reset)", i, rec.Code)
+		}
+	}
+}
+
+func TestPersistentSessionSecretSurvivesRestart(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	a := newSessionAuth("admin", "s3cret", fstest.MapFS{}, secret, false)
+	b := newSessionAuth("admin", "s3cret", fstest.MapFS{}, secret, false)
+	if !b.validToken(a.issueToken()) {
+		t.Fatal("a token from one instance was rejected by another instance sharing the same secret")
+	}
+	c := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, false)
+	if c.validToken(a.issueToken()) {
+		t.Fatal("an instance with a random secret accepted a foreign token")
+	}
+}
+
+func TestSecureCookiesFlag(t *testing.T) {
+	s := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, true)
+	rec := postLogin(s, "10.0.0.1:1", "admin", "s3cret")
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].Secure {
+		t.Fatalf("session cookie Secure flag not set: %+v", cookies)
 	}
 }

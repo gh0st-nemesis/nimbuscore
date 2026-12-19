@@ -49,8 +49,15 @@ sudo systemctl start nimbus-apiserver
 
 Un dashboard web natif est servi sur `:8080` (`http://<ip-du-control-plane>:8080/`, identifiant
 `admin` par défaut) — nodes, pods, deployments, services et coûts FinOps, rafraîchi toutes les 5s.
-Sans `-dashboard-password`, il sert sans authentification (log d'avertissement) ; à ne faire que sur
-un réseau de confiance.
+
+- `nimbus-apiserver` refuse de démarrer sans `-dashboard-password` (ou si un `CHANGEME` traîne
+  encore dans `apiserver.env`). Pour du développement local uniquement :
+  `-dashboard-insecure-no-auth`. Pour désactiver complètement le dashboard : `-dashboard-addr=`.
+- Après 5 mots de passe erronés en 15 min, une IP est bloquée 15 min.
+- Pour servir en HTTPS : `-dashboard-tls-cert=<cert.pem> -dashboard-tls-key=<key.pem>` (le cookie
+  de session est alors marqué `Secure`).
+- Les sessions survivent à un redémarrage de l'apiserver et sont valides sur toutes les répliques
+  (la clé de signature est dérivée de la clé de données du cluster).
 
 Sur chaque machine qui exécutera des pods (rôle `worker` choisi à l'install) :
 

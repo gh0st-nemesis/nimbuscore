@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"log"
@@ -39,6 +41,10 @@ import (
 	"github.com/gh0st-nemesis/nimbuscore/internal/telemetry"
 )
 
+// placeholderValue is what packaging/apiserver.env ships for every secret;
+// starting with it would mean running a cluster anyone can guess into.
+const placeholderValue = "CHANGEME"
+
 type allowAllVerifier struct{}
 
 func (allowAllVerifier) Verify(context.Context, string) error { return nil }
@@ -70,9 +76,12 @@ func main() {
 	gitOpsSyncInterval := fs.Duration("gitops-sync-interval", 30*time.Second, "how often the GitOps repository is re-synced")
 	costCPUCoreHour := fs.Float64("cost-cpu-core-hour", finops.DefaultCostModel().CPUCoreHour, "estimated cost in $ per CPU core-hour, used by FinOpsService")
 	costMemoryGBHour := fs.Float64("cost-memory-gb-hour", finops.DefaultCostModel().MemoryGBHour, "estimated cost in $ per memory GB-hour, used by FinOpsService")
-	dashboardAddr := fs.String("dashboard-addr", ":8080", "HTTP listen address for the built-in web dashboard")
-	dashboardUsername := fs.String("dashboard-username", "admin", "HTTP basic auth username for the dashboard")
-	dashboardPassword := fs.String("dashboard-password", "", "HTTP basic auth password for the dashboard (empty disables auth — dev only)")
+	dashboardAddr := fs.String("dashboard-addr", ":8080", "listen address for the built-in web dashboard (empty disables it)")
+	dashboardUsername := fs.String("dashboard-username", "admin", "dashboard login username")
+	dashboardPassword := fs.String("dashboard-password", "", "dashboard login password (required unless -dashboard-insecure-no-auth)")
+	dashboardInsecureNoAuth := fs.Bool("dashboard-insecure-no-auth", false, "DEV ONLY: serve the dashboard without any authentication")
+	dashboardTLSCert := fs.String("dashboard-tls-cert", "", "PEM certificate file to serve the dashboard over HTTPS (with -dashboard-tls-key)")
+	dashboardTLSKey := fs.String("dashboard-tls-key", "", "PEM private key file for -dashboard-tls-cert")
 	agentLogPort := fs.Int("agent-log-port", 10250, "port each node's nimbus-agent serves container logs on (see nimbus-agent -log-addr)")
 	agentFilesPort := fs.Int("agent-files-port", 10251, "port each node's nimbus-agent serves volume file operations on (see nimbus-agent -files-addr)")
 	githubOAuthClientID := fs.String("github-oauth-client-id", "", "GitHub OAuth App client ID, enables the dashboard's 'Connect GitHub' repo picker (empty disables it)")
@@ -81,6 +90,19 @@ func main() {
 
 	if *joinToken == "" {
 		log.Fatal("apiserver: -join-token is required")
+	}
+	if *joinToken == placeholderValue {
+		log.Fatalf("apiserver: -join-token is still the %q placeholder from apiserver.env — set a real secret", placeholderValue)
+	}
+	if *dashboardAddr != "" {
+		switch {
+		case *dashboardPassword == placeholderValue:
+			log.Fatalf("apiserver: -dashboard-password is still the %q placeholder from apiserver.env — set a real password", placeholderValue)
+		case *dashboardPassword == "" && !*dashboardInsecureNoAuth:
+			log.Fatal("apiserver: -dashboard-password is required (or -dashboard-insecure-no-auth for local development, or -dashboard-addr= to disable the dashboard)")
+		case (*dashboardTLSCert == "") != (*dashboardTLSKey == ""):
+			log.Fatal("apiserver: -dashboard-tls-cert and -dashboard-tls-key must be set together")
+		}
 	}
 	if !*bootstrap && *joinAddr == "" {
 		log.Fatal("apiserver: -join-api-addr is required unless -bootstrap is set")
@@ -216,36 +238,65 @@ func main() {
 	}
 	go controller.RunWhileLeader(ctx, raftStore, mgr, 0)
 
-	dashboardHandler, err := dashboard.NewHandler(dashboard.Config{
-		Nodes:              nodes,
-		Pods:               pods,
-		DeploymentSvc:      deploymentSvc,
-		Services:           serviceSvc,
-		Namespaces:         namespaceSvc,
-		Volumes:            volumeSvc,
-		GitOps:             gitOpsReconciler,
-		CostModel:          finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour},
-		Username:           *dashboardUsername,
-		Password:           *dashboardPassword,
-		AgentLogPort:       *agentLogPort,
-		AgentFilesPort:     *agentFilesPort,
-		SecretSvc:          secretSvc,
-		GithubClientID:     *githubOAuthClientID,
-		GithubClientSecret: *githubOAuthClientSecret,
-		AgentTLS:           svid.ClientTLSConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/node/")),
-	})
-	if err != nil {
-		log.Fatalf("apiserver: dashboard: %v", err)
-	}
-	if *dashboardPassword == "" {
-		log.Printf("apiserver: WARNING dashboard has no password set (-dashboard-password) — serving without authentication")
-	}
-	go func() {
-		if err := http.ListenAndServe(*dashboardAddr, dashboardHandler); err != nil {
-			log.Printf("apiserver: dashboard server: %v", err)
+	if *dashboardAddr != "" {
+		// Derived from the cluster's data key, so sessions (and in-flight
+		// GitHub OAuth states) survive a restart and are valid on every
+		// replica. Never derive from an empty key: that would be a
+		// constant anyone could compute, so fall back to a random one.
+		var sessionSecret []byte
+		if len(dek) > 0 {
+			sessionSecret, err = hkdf.Key(sha256.New, dek, nil, "nimbuscore dashboard session v1", 32)
+			if err != nil {
+				log.Fatalf("apiserver: derive dashboard session key: %v", err)
+			}
+		} else {
+			log.Printf("apiserver: no cluster data key available — dashboard sessions will not survive a restart")
 		}
-	}()
-	log.Printf("apiserver: dashboard listening on %s", *dashboardAddr)
+		dashboardTLS := *dashboardTLSCert != ""
+		dashboardHandler, err := dashboard.NewHandler(dashboard.Config{
+			Nodes:              nodes,
+			Pods:               pods,
+			DeploymentSvc:      deploymentSvc,
+			Services:           serviceSvc,
+			Namespaces:         namespaceSvc,
+			Volumes:            volumeSvc,
+			GitOps:             gitOpsReconciler,
+			CostModel:          finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour},
+			Username:           *dashboardUsername,
+			Password:           *dashboardPassword,
+			AgentLogPort:       *agentLogPort,
+			AgentFilesPort:     *agentFilesPort,
+			SecretSvc:          secretSvc,
+			GithubClientID:     *githubOAuthClientID,
+			GithubClientSecret: *githubOAuthClientSecret,
+			AgentTLS:           svid.ClientTLSConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/node/")),
+			SessionSecret:      sessionSecret,
+			SecureCookies:      dashboardTLS,
+		})
+		if err != nil {
+			log.Fatalf("apiserver: dashboard: %v", err)
+		}
+		if *dashboardPassword == "" {
+			log.Printf("apiserver: WARNING dashboard is served WITHOUT authentication (-dashboard-insecure-no-auth) — development only")
+		}
+		dashboardSrv := &http.Server{Addr: *dashboardAddr, Handler: dashboardHandler, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			var err error
+			if dashboardTLS {
+				err = dashboardSrv.ListenAndServeTLS(*dashboardTLSCert, *dashboardTLSKey)
+			} else {
+				err = dashboardSrv.ListenAndServe()
+			}
+			if err != nil && err != http.ErrServerClosed {
+				log.Printf("apiserver: dashboard server: %v", err)
+			}
+		}()
+		if dashboardTLS {
+			log.Printf("apiserver: dashboard listening on %s (https)", *dashboardAddr)
+		} else {
+			log.Printf("apiserver: dashboard listening on %s (http — set -dashboard-tls-cert/-dashboard-tls-key for https)", *dashboardAddr)
+		}
+	}
 
 	if err := srv.Serve(ctx); err != nil {
 		log.Fatalf("apiserver: %v", err)

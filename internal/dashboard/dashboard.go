@@ -48,6 +48,13 @@ type Config struct {
 	// and files endpoints (mTLS, see identity.SVID.ClientTLSConfig). Nil
 	// falls back to plain HTTP, which only tests should rely on.
 	AgentTLS *tls.Config
+	// SessionSecret keys the session cookies and the OAuth state param.
+	// Set it to a value that is stable across restarts and replicas;
+	// empty means a random per-process secret.
+	SessionSecret []byte
+	// SecureCookies marks the session cookie Secure; set it when the
+	// dashboard is served over HTTPS.
+	SecureCookies bool
 
 	github      *githubOAuth
 	agentClient *http.Client
@@ -64,7 +71,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		cfg.agentClient = &http.Client{Transport: &http.Transport{TLSClientConfig: cfg.AgentTLS}}
 	}
 
-	sess := newSessionAuth(cfg.Username, cfg.Password, static)
+	sess := newSessionAuth(cfg.Username, cfg.Password, static, cfg.SessionSecret, cfg.SecureCookies)
 	cfg.github = newGithubOAuth(cfg.GithubClientID, cfg.GithubClientSecret, cfg.SecretSvc, sess)
 
 	appMux := http.NewServeMux()
