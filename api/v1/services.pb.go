@@ -977,6 +977,129 @@ func (*DeleteDeploymentResponse) Descriptor() ([]byte, []int) {
 	return file_services_proto_rawDescGZIP(), []int{20}
 }
 
+type GetPodLogsRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Number of trailing lines to return (agent default when 0).
+	Tail int32 `protobuf:"varint,3,opt,name=tail,proto3" json:"tail,omitempty"`
+	// Return the image build log of a pod built from a Git repo instead of
+	// the container's own output.
+	Build         bool `protobuf:"varint,4,opt,name=build,proto3" json:"build,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPodLogsRequest) Reset() {
+	*x = GetPodLogsRequest{}
+	mi := &file_services_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPodLogsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPodLogsRequest) ProtoMessage() {}
+
+func (x *GetPodLogsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_services_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPodLogsRequest.ProtoReflect.Descriptor instead.
+func (*GetPodLogsRequest) Descriptor() ([]byte, []int) {
+	return file_services_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *GetPodLogsRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *GetPodLogsRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GetPodLogsRequest) GetTail() int32 {
+	if x != nil {
+		return x.Tail
+	}
+	return 0
+}
+
+func (x *GetPodLogsRequest) GetBuild() bool {
+	if x != nil {
+		return x.Build
+	}
+	return false
+}
+
+type GetPodLogsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Content       string                 `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
+	NodeName      string                 `protobuf:"bytes,2,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetPodLogsResponse) Reset() {
+	*x = GetPodLogsResponse{}
+	mi := &file_services_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetPodLogsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetPodLogsResponse) ProtoMessage() {}
+
+func (x *GetPodLogsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_services_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetPodLogsResponse.ProtoReflect.Descriptor instead.
+func (*GetPodLogsResponse) Descriptor() ([]byte, []int) {
+	return file_services_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *GetPodLogsResponse) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *GetPodLogsResponse) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
 var File_services_proto protoreflect.FileDescriptor
 
 const file_services_proto_rawDesc = "" +
@@ -1030,7 +1153,15 @@ const file_services_proto_rawDesc = "" +
 	"\x17DeleteDeploymentRequest\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\x1a\n" +
-	"\x18DeleteDeploymentResponse2\xf5\x02\n" +
+	"\x18DeleteDeploymentResponse\"o\n" +
+	"\x11GetPodLogsRequest\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04tail\x18\x03 \x01(\x05R\x04tail\x12\x14\n" +
+	"\x05build\x18\x04 \x01(\bR\x05build\"K\n" +
+	"\x12GetPodLogsResponse\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\x12\x1b\n" +
+	"\tnode_name\x18\x02 \x01(\tR\bnodeName2\xf5\x02\n" +
 	"\n" +
 	"PodService\x12@\n" +
 	"\tCreatePod\x12\x1f.nimbuscore.v1.CreatePodRequest\x1a\x12.nimbuscore.v1.Pod\x12:\n" +
@@ -1050,7 +1181,11 @@ const file_services_proto_rawDesc = "" +
 	"\x10CreateDeployment\x12&.nimbuscore.v1.CreateDeploymentRequest\x1a\x19.nimbuscore.v1.Deployment\x12O\n" +
 	"\rGetDeployment\x12#.nimbuscore.v1.GetDeploymentRequest\x1a\x19.nimbuscore.v1.Deployment\x12`\n" +
 	"\x0fListDeployments\x12%.nimbuscore.v1.ListDeploymentsRequest\x1a&.nimbuscore.v1.ListDeploymentsResponse\x12c\n" +
-	"\x10DeleteDeployment\x12&.nimbuscore.v1.DeleteDeploymentRequest\x1a'.nimbuscore.v1.DeleteDeploymentResponseB/Z-github.com/gh0st-nemesis/nimbuscore/api/v1;v1b\x06proto3"
+	"\x10DeleteDeployment\x12&.nimbuscore.v1.DeleteDeploymentRequest\x1a'.nimbuscore.v1.DeleteDeploymentResponse2_\n" +
+	"\n" +
+	"LogService\x12Q\n" +
+	"\n" +
+	"GetPodLogs\x12 .nimbuscore.v1.GetPodLogsRequest\x1a!.nimbuscore.v1.GetPodLogsResponseB/Z-github.com/gh0st-nemesis/nimbuscore/api/v1;v1b\x06proto3"
 
 var (
 	file_services_proto_rawDescOnce sync.Once
@@ -1064,7 +1199,7 @@ func file_services_proto_rawDescGZIP() []byte {
 	return file_services_proto_rawDescData
 }
 
-var file_services_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_services_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_services_proto_goTypes = []any{
 	(*UpdatePodStatusRequest)(nil),   // 0: nimbuscore.v1.UpdatePodStatusRequest
 	(*CreatePodRequest)(nil),         // 1: nimbuscore.v1.CreatePodRequest
@@ -1087,22 +1222,24 @@ var file_services_proto_goTypes = []any{
 	(*ListDeploymentsResponse)(nil),  // 18: nimbuscore.v1.ListDeploymentsResponse
 	(*DeleteDeploymentRequest)(nil),  // 19: nimbuscore.v1.DeleteDeploymentRequest
 	(*DeleteDeploymentResponse)(nil), // 20: nimbuscore.v1.DeleteDeploymentResponse
-	(*PodStatus)(nil),                // 21: nimbuscore.v1.PodStatus
-	(*Pod)(nil),                      // 22: nimbuscore.v1.Pod
-	(*ResourceList)(nil),             // 23: nimbuscore.v1.ResourceList
-	(*Node)(nil),                     // 24: nimbuscore.v1.Node
-	(*Deployment)(nil),               // 25: nimbuscore.v1.Deployment
+	(*GetPodLogsRequest)(nil),        // 21: nimbuscore.v1.GetPodLogsRequest
+	(*GetPodLogsResponse)(nil),       // 22: nimbuscore.v1.GetPodLogsResponse
+	(*PodStatus)(nil),                // 23: nimbuscore.v1.PodStatus
+	(*Pod)(nil),                      // 24: nimbuscore.v1.Pod
+	(*ResourceList)(nil),             // 25: nimbuscore.v1.ResourceList
+	(*Node)(nil),                     // 26: nimbuscore.v1.Node
+	(*Deployment)(nil),               // 27: nimbuscore.v1.Deployment
 }
 var file_services_proto_depIdxs = []int32{
-	21, // 0: nimbuscore.v1.UpdatePodStatusRequest.status:type_name -> nimbuscore.v1.PodStatus
-	22, // 1: nimbuscore.v1.CreatePodRequest.pod:type_name -> nimbuscore.v1.Pod
-	22, // 2: nimbuscore.v1.ListPodsResponse.items:type_name -> nimbuscore.v1.Pod
-	23, // 3: nimbuscore.v1.HeartbeatRequest.capacity:type_name -> nimbuscore.v1.ResourceList
-	23, // 4: nimbuscore.v1.HeartbeatRequest.allocatable:type_name -> nimbuscore.v1.ResourceList
-	24, // 5: nimbuscore.v1.CreateNodeRequest.node:type_name -> nimbuscore.v1.Node
-	24, // 6: nimbuscore.v1.ListNodesResponse.items:type_name -> nimbuscore.v1.Node
-	25, // 7: nimbuscore.v1.CreateDeploymentRequest.deployment:type_name -> nimbuscore.v1.Deployment
-	25, // 8: nimbuscore.v1.ListDeploymentsResponse.items:type_name -> nimbuscore.v1.Deployment
+	23, // 0: nimbuscore.v1.UpdatePodStatusRequest.status:type_name -> nimbuscore.v1.PodStatus
+	24, // 1: nimbuscore.v1.CreatePodRequest.pod:type_name -> nimbuscore.v1.Pod
+	24, // 2: nimbuscore.v1.ListPodsResponse.items:type_name -> nimbuscore.v1.Pod
+	25, // 3: nimbuscore.v1.HeartbeatRequest.capacity:type_name -> nimbuscore.v1.ResourceList
+	25, // 4: nimbuscore.v1.HeartbeatRequest.allocatable:type_name -> nimbuscore.v1.ResourceList
+	26, // 5: nimbuscore.v1.CreateNodeRequest.node:type_name -> nimbuscore.v1.Node
+	26, // 6: nimbuscore.v1.ListNodesResponse.items:type_name -> nimbuscore.v1.Node
+	27, // 7: nimbuscore.v1.CreateDeploymentRequest.deployment:type_name -> nimbuscore.v1.Deployment
+	27, // 8: nimbuscore.v1.ListDeploymentsResponse.items:type_name -> nimbuscore.v1.Deployment
 	1,  // 9: nimbuscore.v1.PodService.CreatePod:input_type -> nimbuscore.v1.CreatePodRequest
 	2,  // 10: nimbuscore.v1.PodService.GetPod:input_type -> nimbuscore.v1.GetPodRequest
 	3,  // 11: nimbuscore.v1.PodService.ListPods:input_type -> nimbuscore.v1.ListPodsRequest
@@ -1117,22 +1254,24 @@ var file_services_proto_depIdxs = []int32{
 	16, // 20: nimbuscore.v1.DeploymentService.GetDeployment:input_type -> nimbuscore.v1.GetDeploymentRequest
 	17, // 21: nimbuscore.v1.DeploymentService.ListDeployments:input_type -> nimbuscore.v1.ListDeploymentsRequest
 	19, // 22: nimbuscore.v1.DeploymentService.DeleteDeployment:input_type -> nimbuscore.v1.DeleteDeploymentRequest
-	22, // 23: nimbuscore.v1.PodService.CreatePod:output_type -> nimbuscore.v1.Pod
-	22, // 24: nimbuscore.v1.PodService.GetPod:output_type -> nimbuscore.v1.Pod
-	4,  // 25: nimbuscore.v1.PodService.ListPods:output_type -> nimbuscore.v1.ListPodsResponse
-	6,  // 26: nimbuscore.v1.PodService.DeletePod:output_type -> nimbuscore.v1.DeletePodResponse
-	22, // 27: nimbuscore.v1.PodService.UpdatePodStatus:output_type -> nimbuscore.v1.Pod
-	24, // 28: nimbuscore.v1.NodeService.CreateNode:output_type -> nimbuscore.v1.Node
-	24, // 29: nimbuscore.v1.NodeService.GetNode:output_type -> nimbuscore.v1.Node
-	12, // 30: nimbuscore.v1.NodeService.ListNodes:output_type -> nimbuscore.v1.ListNodesResponse
-	14, // 31: nimbuscore.v1.NodeService.DeleteNode:output_type -> nimbuscore.v1.DeleteNodeResponse
-	8,  // 32: nimbuscore.v1.NodeService.Heartbeat:output_type -> nimbuscore.v1.HeartbeatResponse
-	25, // 33: nimbuscore.v1.DeploymentService.CreateDeployment:output_type -> nimbuscore.v1.Deployment
-	25, // 34: nimbuscore.v1.DeploymentService.GetDeployment:output_type -> nimbuscore.v1.Deployment
-	18, // 35: nimbuscore.v1.DeploymentService.ListDeployments:output_type -> nimbuscore.v1.ListDeploymentsResponse
-	20, // 36: nimbuscore.v1.DeploymentService.DeleteDeployment:output_type -> nimbuscore.v1.DeleteDeploymentResponse
-	23, // [23:37] is the sub-list for method output_type
-	9,  // [9:23] is the sub-list for method input_type
+	21, // 23: nimbuscore.v1.LogService.GetPodLogs:input_type -> nimbuscore.v1.GetPodLogsRequest
+	24, // 24: nimbuscore.v1.PodService.CreatePod:output_type -> nimbuscore.v1.Pod
+	24, // 25: nimbuscore.v1.PodService.GetPod:output_type -> nimbuscore.v1.Pod
+	4,  // 26: nimbuscore.v1.PodService.ListPods:output_type -> nimbuscore.v1.ListPodsResponse
+	6,  // 27: nimbuscore.v1.PodService.DeletePod:output_type -> nimbuscore.v1.DeletePodResponse
+	24, // 28: nimbuscore.v1.PodService.UpdatePodStatus:output_type -> nimbuscore.v1.Pod
+	26, // 29: nimbuscore.v1.NodeService.CreateNode:output_type -> nimbuscore.v1.Node
+	26, // 30: nimbuscore.v1.NodeService.GetNode:output_type -> nimbuscore.v1.Node
+	12, // 31: nimbuscore.v1.NodeService.ListNodes:output_type -> nimbuscore.v1.ListNodesResponse
+	14, // 32: nimbuscore.v1.NodeService.DeleteNode:output_type -> nimbuscore.v1.DeleteNodeResponse
+	8,  // 33: nimbuscore.v1.NodeService.Heartbeat:output_type -> nimbuscore.v1.HeartbeatResponse
+	27, // 34: nimbuscore.v1.DeploymentService.CreateDeployment:output_type -> nimbuscore.v1.Deployment
+	27, // 35: nimbuscore.v1.DeploymentService.GetDeployment:output_type -> nimbuscore.v1.Deployment
+	18, // 36: nimbuscore.v1.DeploymentService.ListDeployments:output_type -> nimbuscore.v1.ListDeploymentsResponse
+	20, // 37: nimbuscore.v1.DeploymentService.DeleteDeployment:output_type -> nimbuscore.v1.DeleteDeploymentResponse
+	22, // 38: nimbuscore.v1.LogService.GetPodLogs:output_type -> nimbuscore.v1.GetPodLogsResponse
+	24, // [24:39] is the sub-list for method output_type
+	9,  // [9:24] is the sub-list for method input_type
 	9,  // [9:9] is the sub-list for extension type_name
 	9,  // [9:9] is the sub-list for extension extendee
 	0,  // [0:9] is the sub-list for field type_name
@@ -1153,9 +1292,9 @@ func file_services_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_services_proto_rawDesc), len(file_services_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   23,
 			NumExtensions: 0,
-			NumServices:   3,
+			NumServices:   4,
 		},
 		GoTypes:           file_services_proto_goTypes,
 		DependencyIndexes: file_services_proto_depIdxs,

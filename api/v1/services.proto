@@ -115,3 +115,25 @@ message DeleteDeploymentRequest {
 }
 
 message DeleteDeploymentResponse {}
+
+// LogService exposes container logs to clients (nimbusctl logs). The
+// apiserver fetches them from the node running the pod, over the agent's
+// mTLS-only log endpoint that clients cannot reach directly.
+service LogService {
+  rpc GetPodLogs(GetPodLogsRequest) returns (GetPodLogsResponse);
+}
+
+message GetPodLogsRequest {
+  string namespace = 1;
+  string name = 2;
+  // Number of trailing lines to return (agent default when 0).
+  int32 tail = 3;
+  // Return the image build log of a pod built from a Git repo instead of
+  // the container's own output.
+  bool build = 4;
+}
+
+message GetPodLogsResponse {
+  string content = 1;
+  string node_name = 2;
+}

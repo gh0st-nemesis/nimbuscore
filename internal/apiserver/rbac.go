@@ -9,6 +9,8 @@ var methodResourceVerb = map[string]struct{ Resource, Verb string }{
 	"/nimbuscore.v1.PodService/DeletePod":       {"pods", "delete"},
 	"/nimbuscore.v1.PodService/UpdatePodStatus": {"pods", "update"},
 
+	"/nimbuscore.v1.LogService/GetPodLogs": {"pods", "logs"},
+
 	"/nimbuscore.v1.NodeService/CreateNode": {"nodes", "create"},
 	"/nimbuscore.v1.NodeService/GetNode":    {"nodes", "get"},
 	"/nimbuscore.v1.NodeService/ListNodes":  {"nodes", "list"},

@@ -214,6 +214,8 @@ func main() {
 	}
 
 	v1.RegisterPodServiceServer(srv.GRPCServer(), apiserver.NewPodService(raftStore, admissionChain))
+	v1.RegisterLogServiceServer(srv.GRPCServer(), apiserver.NewLogService(pods, nodes,
+		svid.ClientTLSConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/node/")), *agentLogPort))
 	v1.RegisterNodeServiceServer(srv.GRPCServer(), apiserver.NewNodeService(raftStore))
 	deploymentSvc := apiserver.NewDeploymentService(raftStore, admissionChain)
 	v1.RegisterDeploymentServiceServer(srv.GRPCServer(), deploymentSvc)
