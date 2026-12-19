@@ -357,7 +357,7 @@ func TestBuildImageFromSourceAutoDetectsNodeAppWithBuildStep(t *testing.T) {
 			require("leftpad-marker");
 			require("fs").writeFileSync("built.marker", "built-with-devdep");
 		`,
-		"start.js": `console.log(require("fs").readFileSync("built.marker", "utf8"));`,
+		"start.js":                           `console.log(require("fs").readFileSync("built.marker", "utf8"));`,
 		"vendor/leftpad-marker/package.json": `{"name":"leftpad-marker","version":"1.0.0","main":"index.js"}`,
 		"vendor/leftpad-marker/index.js":     `module.exports = true;`,
 	})

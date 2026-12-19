@@ -166,7 +166,7 @@ func runContainerdContainer(ctx context.Context, spec containerdRunSpec) error {
 	}
 	if err := containerTask.Start(ctx); err != nil {
 		containerTask.Delete(ctx, containerd.WithProcessKill) //nolint:errcheck
-		container.Delete(ctx, containerd.WithSnapshotCleanup)  //nolint:errcheck
+		container.Delete(ctx, containerd.WithSnapshotCleanup) //nolint:errcheck
 		return fmt.Errorf("agent: start task for %s: %w", spec.id, err)
 	}
 	return nil
