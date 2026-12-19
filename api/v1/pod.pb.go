@@ -213,8 +213,11 @@ type BuildSource struct {
 	Branch         string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
 	DockerfilePath string                 `protobuf:"bytes,3,opt,name=dockerfile_path,json=dockerfilePath,proto3" json:"dockerfile_path,omitempty"`
 	ContextPath    string                 `protobuf:"bytes,4,opt,name=context_path,json=contextPath,proto3" json:"context_path,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Short-lived credential (e.g. a GitHub OAuth token) used only for the
+	// clone step. Never propagated into the built container's environment.
+	CloneToken    string `protobuf:"bytes,5,opt,name=clone_token,json=cloneToken,proto3" json:"clone_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BuildSource) Reset() {
@@ -271,6 +274,13 @@ func (x *BuildSource) GetDockerfilePath() string {
 func (x *BuildSource) GetContextPath() string {
 	if x != nil {
 		return x.ContextPath
+	}
+	return ""
+}
+
+func (x *BuildSource) GetCloneToken() string {
+	if x != nil {
+		return x.CloneToken
 	}
 	return ""
 }
@@ -599,12 +609,14 @@ const file_pod_proto_rawDesc = "" +
 	"privileged\x18\x03 \x01(\bR\n" +
 	"privileged\x12<\n" +
 	"\x1aallow_privilege_escalation\x18\x04 \x01(\bR\x18allowPrivilegeEscalation\x12%\n" +
-	"\x0frun_as_non_root\x18\x05 \x01(\bR\frunAsNonRoot\"\x8c\x01\n" +
+	"\x0frun_as_non_root\x18\x05 \x01(\bR\frunAsNonRoot\"\xad\x01\n" +
 	"\vBuildSource\x12\x19\n" +
 	"\brepo_url\x18\x01 \x01(\tR\arepoUrl\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12'\n" +
 	"\x0fdockerfile_path\x18\x03 \x01(\tR\x0edockerfilePath\x12!\n" +
-	"\fcontext_path\x18\x04 \x01(\tR\vcontextPath\"\xdc\x03\n" +
+	"\fcontext_path\x18\x04 \x01(\tR\vcontextPath\x12\x1f\n" +
+	"\vclone_token\x18\x05 \x01(\tR\n" +
+	"cloneToken\"\xdc\x03\n" +
 	"\tContainer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12A\n" +

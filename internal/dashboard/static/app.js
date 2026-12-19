@@ -494,6 +494,7 @@ function setPanelTab(tabName) {
   });
   if (tabName === "logs") refreshPanelLogs();
   if (tabName === "files") refreshPanelFiles();
+  if (tabName === "settings") refreshGithubPickerPanel();
 }
 
 function panelOverviewCard(label, value) {
@@ -703,6 +704,7 @@ async function deletePanelFile() {
 }
 
 function initDeploymentPanel() {
+  refreshGithubPickerPanel = initGithubPicker("panel-", "panel-source-git-fields");
   document.getElementById("close-panel-btn").addEventListener("click", closeDeploymentPanel);
   document.getElementById("panel-backdrop").addEventListener("click", closeDeploymentPanel);
   document.getElementById("panel-add-env-var-btn").addEventListener("click", () => addPanelEnvVarRow());
@@ -854,6 +856,70 @@ function setDeploymentSource(source) {
   document.getElementById("source-git-fields").classList.toggle("hidden", source !== "git");
 }
 
+// githubRepos caches whatever the most recently refreshed picker fetched —
+// shared between the create modal and edit panel since both reflect the
+// same single connected GitHub account (see internal/dashboard/github.go).
+let githubRepos = [];
+let refreshGithubPickerModal = async () => {};
+let refreshGithubPickerPanel = async () => {};
+
+// initGithubPicker wires up one "Connect GitHub" / repo-picker instance
+// (there are two: the create modal and the edit panel's Settings tab) and
+// returns a refresh() function the caller invokes whenever that instance
+// becomes visible, so the connect-vs-picker state stays current.
+function initGithubPicker(prefix, fieldsId) {
+  const connectBtn = document.getElementById(prefix + "github-connect-btn");
+  const connectRow = document.getElementById(prefix + "github-connect-row");
+  const pickerRow = document.getElementById(prefix + "github-repo-picker-row");
+  const picker = document.getElementById(prefix + "github-repo-picker");
+  const disconnectBtn = document.getElementById(prefix + "github-disconnect-btn");
+  const fields = document.getElementById(fieldsId);
+
+  connectBtn.addEventListener("click", () => {
+    window.location.href = "/auth/github/login";
+  });
+  disconnectBtn.addEventListener("click", async () => {
+    try {
+      await fetchJSON("/api/github/token", { method: "DELETE" });
+    } catch (err) {
+      showToast("Error disconnecting GitHub: " + (err.message || String(err)), true);
+      return;
+    }
+    connectRow.classList.remove("hidden");
+    pickerRow.classList.add("hidden");
+  });
+  picker.addEventListener("change", () => {
+    const repo = githubRepos.find((r) => r.fullName === picker.value);
+    if (!repo) return;
+    fields.querySelector('[name="gitRepoUrl"]').value = repo.cloneUrl;
+    fields.querySelector('[name="gitBranch"]').value = repo.defaultBranch || "main";
+  });
+
+  return async function refreshGithubPicker() {
+    let data;
+    try {
+      data = await fetchJSON("/api/github/repos");
+    } catch {
+      return;
+    }
+    if (!data || !data.connected) {
+      connectRow.classList.remove("hidden");
+      pickerRow.classList.add("hidden");
+      return;
+    }
+    githubRepos = data.repos || [];
+    picker.innerHTML = "";
+    picker.appendChild(el("option", "", "Select a repo from GitHub…"));
+    for (const repo of githubRepos) {
+      const opt = el("option", "", repo.fullName + (repo.private ? " (private)" : ""));
+      opt.value = repo.fullName;
+      picker.appendChild(opt);
+    }
+    connectRow.classList.add("hidden");
+    pickerRow.classList.remove("hidden");
+  };
+}
+
 async function openDeploymentModal() {
   const modal = document.getElementById("new-deployment-modal");
   const form = document.getElementById("new-deployment-form");
@@ -873,6 +939,7 @@ async function openDeploymentModal() {
 
   await refreshLinkableServices();
   populateLinkSelect("link-service-select");
+  refreshGithubPickerModal();
 }
 
 function initDeploymentForm() {
@@ -880,6 +947,7 @@ function initDeploymentForm() {
   const form = document.getElementById("new-deployment-form");
   const errorEl = document.getElementById("deployment-form-error");
 
+  refreshGithubPickerModal = initGithubPicker("", "source-git-fields");
   document.getElementById("add-env-var-btn").addEventListener("click", () => addEnvVarRow());
   document.getElementById("cancel-deployment-btn").addEventListener("click", () => {
     modal.classList.remove("open");

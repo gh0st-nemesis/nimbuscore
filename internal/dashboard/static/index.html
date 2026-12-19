@@ -149,7 +149,7 @@
 </main>
 
 <div id="new-deployment-modal" class="modal-backdrop">
-  <div class="modal">
+  <div class="modal modal-wide">
     <h3 id="deployment-modal-title">New deployment</h3>
     <form id="new-deployment-form">
       <label>Name <input name="name" required placeholder="web"></label>
@@ -167,6 +167,13 @@
       </div>
 
       <div id="source-git-fields" class="source-fields hidden">
+        <div id="github-connect-row" class="github-connect-row">
+          <button type="button" id="github-connect-btn" class="btn-ghost btn-small">Connect GitHub</button>
+        </div>
+        <div id="github-repo-picker-row" class="github-connect-row hidden">
+          <select id="github-repo-picker"><option value="">Select a repo from GitHub…</option></select>
+          <button type="button" id="github-disconnect-btn" class="btn-ghost btn-small">Disconnect</button>
+        </div>
         <label>Repository URL <input name="gitRepoUrl" placeholder="https://github.com/user/repo.git"></label>
         <label>Branch <input name="gitBranch" placeholder="main"></label>
         <label>Dockerfile path (optional, relative to repo root) <input name="gitDockerfilePath" placeholder="Dockerfile"></label>
@@ -296,6 +303,13 @@
         <label>Image <input form="panel-form" name="image" placeholder="nginx:alpine"></label>
       </div>
       <div id="panel-source-git-fields" class="source-fields hidden">
+        <div id="panel-github-connect-row" class="github-connect-row">
+          <button type="button" id="panel-github-connect-btn" class="btn-ghost btn-small">Connect GitHub</button>
+        </div>
+        <div id="panel-github-repo-picker-row" class="github-connect-row hidden">
+          <select id="panel-github-repo-picker"><option value="">Select a repo from GitHub…</option></select>
+          <button type="button" id="panel-github-disconnect-btn" class="btn-ghost btn-small">Disconnect</button>
+        </div>
         <label>Repository URL <input form="panel-form" name="gitRepoUrl" placeholder="https://github.com/user/repo.git"></label>
         <label>Branch <input form="panel-form" name="gitBranch" placeholder="main"></label>
         <label>Dockerfile path (optional) <input form="panel-form" name="gitDockerfilePath" placeholder="Dockerfile"></label>

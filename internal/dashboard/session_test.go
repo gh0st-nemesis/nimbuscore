@@ -62,6 +62,52 @@ func TestSessionTokenRejectsGarbage(t *testing.T) {
 	}
 }
 
+func TestSignStateRoundTrip(t *testing.T) {
+	s := newTestSessionAuth()
+	token := s.signState("github-oauth", 10*time.Minute)
+	if !s.verifyState("github-oauth", token) {
+		t.Fatal("a freshly signed state token was rejected")
+	}
+}
+
+func TestSignStateRejectsWrongPurpose(t *testing.T) {
+	s := newTestSessionAuth()
+	token := s.signState("github-oauth", 10*time.Minute)
+	if s.verifyState("some-other-purpose", token) {
+		t.Fatal("a state token was accepted under the wrong purpose")
+	}
+}
+
+func TestSignStateRejectsExpired(t *testing.T) {
+	s := newTestSessionAuth()
+	token := s.signState("github-oauth", -time.Minute)
+	if s.verifyState("github-oauth", token) {
+		t.Fatal("an expired state token was accepted")
+	}
+}
+
+func TestSignStateRejectsTampered(t *testing.T) {
+	s := newTestSessionAuth()
+	token := s.signState("github-oauth", 10*time.Minute)
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		t.Fatalf("unexpected token shape: %q", token)
+	}
+	tampered := parts[0] + ".AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	if s.verifyState("github-oauth", tampered) {
+		t.Fatal("a state token with a tampered signature was accepted")
+	}
+}
+
+func TestSignStateRejectsGarbage(t *testing.T) {
+	s := newTestSessionAuth()
+	for _, bad := range []string{"", "no-dot-here", "123.not-base64!!"} {
+		if s.verifyState("github-oauth", bad) {
+			t.Errorf("verifyState(%q) = true, want false", bad)
+		}
+	}
+}
+
 func TestRequireSessionReturns401ForAPIWithoutCookie(t *testing.T) {
 	s := newTestSessionAuth()
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })

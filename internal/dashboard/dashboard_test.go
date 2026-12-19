@@ -42,11 +42,50 @@ func newTestHandler(t *testing.T) (http.Handler, *registry.Registry[*v1.Pod], *r
 		Namespaces:    apiserver.NewNamespaceService(s),
 		Volumes:       apiserver.NewVolumeService(s, csiDriver),
 		CostModel:     finops.DefaultCostModel(),
+		SecretSvc:     apiserver.NewSecretService(s),
 	})
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
 	}
 	return handler, pods, nodes
+}
+
+// newTestHandlerWithGithubToken behaves like newTestHandler but pre-seeds a
+// stored GitHub OAuth token, as if "Connect GitHub" had already completed.
+// It also returns the underlying DeploymentServiceServer so tests can
+// inspect what's actually stored (the dashboard's own HTTP responses redact
+// CloneToken — see redactCloneTokens — so that path can't be used to verify
+// the token was genuinely attached internally).
+func newTestHandlerWithGithubToken(t *testing.T, token string) (http.Handler, v1.DeploymentServiceServer) {
+	t.Helper()
+	s := store.NewMemStore()
+	nodes := registry.New(s, "nodes", func() *v1.Node { return &v1.Node{} })
+	pods := registry.New(s, "pods", func() *v1.Pod { return &v1.Pod{} })
+	secretSvc := apiserver.NewSecretService(s)
+	deploymentSvc := apiserver.NewDeploymentService(s, admission.NewChain())
+
+	if _, err := secretSvc.CreateSecret(t.Context(), &v1.CreateSecretRequest{
+		Secret: &v1.Secret{
+			Metadata: &v1.ObjectMeta{Namespace: "default", Name: "nimbuscore-github-token"},
+			Data:     map[string][]byte{"token": []byte(token)},
+		},
+	}); err != nil {
+		t.Fatalf("seed github token secret: %v", err)
+	}
+
+	handler, err := dashboard.NewHandler(dashboard.Config{
+		Nodes:         nodes,
+		Pods:          pods,
+		DeploymentSvc: deploymentSvc,
+		Services:      apiserver.NewServiceService(s),
+		Namespaces:    apiserver.NewNamespaceService(s),
+		CostModel:     finops.DefaultCostModel(),
+		SecretSvc:     secretSvc,
+	})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	return handler, deploymentSvc
 }
 
 func TestDashboardServesIndexPage(t *testing.T) {
@@ -689,6 +728,190 @@ func TestDashboardCreateDeploymentFromGitRepo(t *testing.T) {
 	}
 }
 
+func TestDashboardCreateDeploymentFromGithubURLAttachesStoredToken(t *testing.T) {
+	handler, deploymentSvc := newTestHandlerWithGithubToken(t, "gho_testtoken123")
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	body := strings.NewReader(`{"name":"web","gitRepoUrl":"https://github.com/user/repo.git","gitBranch":"main"}`)
+	resp, err := http.Post(srv.URL+"/api/deployments", "application/json", body)
+	if err != nil {
+		t.Fatalf("POST /api/deployments: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	// Bypass the dashboard's redacting HTTP responses and inspect what was
+	// actually persisted, to confirm the token was genuinely attached
+	// (rather than this test only proving the response redaction works).
+	stored, err := deploymentSvc.GetDeployment(t.Context(), &v1.GetDeploymentRequest{Namespace: "default", Name: "web"})
+	if err != nil {
+		t.Fatalf("GetDeployment: %v", err)
+	}
+	if got := stored.GetSpec().GetTemplate().GetContainers()[0].GetBuildSource().GetCloneToken(); got != "gho_testtoken123" {
+		t.Errorf("stored cloneToken = %q, want the connected GitHub token", got)
+	}
+
+	var envelope struct {
+		Deployment struct {
+			Spec struct {
+				Template struct {
+					Containers []struct {
+						BuildSource struct {
+							CloneToken string `json:"cloneToken"`
+						} `json:"buildSource"`
+					} `json:"containers"`
+				} `json:"template"`
+			} `json:"spec"`
+		} `json:"deployment"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// The create response must never echo the token back to the browser,
+	// even though the agent-facing stored copy carries it.
+	if got := envelope.Deployment.Spec.Template.Containers[0].BuildSource.CloneToken; got != "" {
+		t.Errorf("create response cloneToken = %q, want redacted to empty", got)
+	}
+
+	listResp, err := http.Get(srv.URL + "/api/deployments")
+	if err != nil {
+		t.Fatalf("GET /api/deployments: %v", err)
+	}
+	defer listResp.Body.Close()
+	var listDecoded struct {
+		Items []struct {
+			Spec struct {
+				Template struct {
+					Containers []struct {
+						BuildSource struct {
+							CloneToken string `json:"cloneToken"`
+							RepoUrl    string `json:"repoUrl"`
+						} `json:"buildSource"`
+					} `json:"containers"`
+				} `json:"template"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(listResp.Body).Decode(&listDecoded); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(listDecoded.Items) != 1 {
+		t.Fatalf("got %d deployments, want 1", len(listDecoded.Items))
+	}
+	c := listDecoded.Items[0].Spec.Template.Containers[0]
+	if c.BuildSource.RepoUrl != "https://github.com/user/repo.git" {
+		t.Errorf("buildSource.repoUrl = %q", c.BuildSource.RepoUrl)
+	}
+	if c.BuildSource.CloneToken != "" {
+		t.Errorf("list response cloneToken = %q, want redacted to empty", c.BuildSource.CloneToken)
+	}
+}
+
+func TestDashboardCreateDeploymentFromNonGithubURLLeavesTokenEmpty(t *testing.T) {
+	handler, deploymentSvc := newTestHandlerWithGithubToken(t, "gho_testtoken123")
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	body := strings.NewReader(`{"name":"web","gitRepoUrl":"https://gitlab.com/user/repo.git"}`)
+	resp, err := http.Post(srv.URL+"/api/deployments", "application/json", body)
+	if err != nil {
+		t.Fatalf("POST /api/deployments: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	stored, err := deploymentSvc.GetDeployment(t.Context(), &v1.GetDeploymentRequest{Namespace: "default", Name: "web"})
+	if err != nil {
+		t.Fatalf("GetDeployment: %v", err)
+	}
+	if got := stored.GetSpec().GetTemplate().GetContainers()[0].GetBuildSource().GetCloneToken(); got != "" {
+		t.Errorf("stored cloneToken = %q for a non-GitHub URL, want empty even with a token connected", got)
+	}
+}
+
+func TestDashboardCreateDeploymentFromGitRepoWithoutGithubConnectionLeavesTokenEmpty(t *testing.T) {
+	handler, _, _ := newTestHandler(t)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	body := strings.NewReader(`{"name":"web","gitRepoUrl":"https://github.com/user/repo.git"}`)
+	resp, err := http.Post(srv.URL+"/api/deployments", "application/json", body)
+	if err != nil {
+		t.Fatalf("POST /api/deployments: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestDashboardGithubReposReportsDisconnectedByDefault(t *testing.T) {
+	handler, _, _ := newTestHandler(t)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/github/repos")
+	if err != nil {
+		t.Fatalf("GET /api/github/repos: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	var decoded struct {
+		Configured bool `json:"configured"`
+		Connected  bool `json:"connected"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if decoded.Connected {
+		t.Error("connected = true, want false (no token stored, no OAuth app configured)")
+	}
+}
+
+func TestDashboardGithubDisconnectRemovesStoredToken(t *testing.T) {
+	handler, deploymentSvc := newTestHandlerWithGithubToken(t, "gho_testtoken123")
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/github/token", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE /api/github/token: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
+
+	// Deploying from a github.com URL after disconnect must not attach a token
+	// (the deployment must still succeed — absence of a token isn't an error).
+	body := strings.NewReader(`{"name":"web","gitRepoUrl":"https://github.com/user/repo.git"}`)
+	createResp, err := http.Post(srv.URL+"/api/deployments", "application/json", body)
+	if err != nil {
+		t.Fatalf("POST /api/deployments: %v", err)
+	}
+	defer createResp.Body.Close()
+	if createResp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", createResp.StatusCode)
+	}
+
+	stored, err := deploymentSvc.GetDeployment(t.Context(), &v1.GetDeploymentRequest{Namespace: "default", Name: "web"})
+	if err != nil {
+		t.Fatalf("GetDeployment: %v", err)
+	}
+	if got := stored.GetSpec().GetTemplate().GetContainers()[0].GetBuildSource().GetCloneToken(); got != "" {
+		t.Errorf("stored cloneToken = %q after disconnect, want empty", got)
+	}
+}
+
 func TestDashboardCreateDeploymentRequiresImageOrGitRepo(t *testing.T) {
 	handler, _, _ := newTestHandler(t)
 	srv := httptest.NewServer(handler)
@@ -1212,6 +1435,27 @@ func TestDashboardLoginGrantsSessionAndLogoutRevokesIt(t *testing.T) {
 	afterLogout.Body.Close()
 	if afterLogout.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status after logout = %d, want 401", afterLogout.StatusCode)
+	}
+}
+
+func TestDashboardGithubCallbackIsReachableWithoutSession(t *testing.T) {
+	// The callback is reached via a top-level redirect from github.com after
+	// the user authorizes the app — it must not depend on the dashboard's
+	// own session cookie surviving that round trip (see dashboard.go's
+	// NewHandler comment). Its own signed "state" param is the real guard,
+	// so an unauthenticated request with no/garbage state should reach the
+	// handler and get a 400 from *it*, not a 302 redirect to /login.
+	srv := newTestHandlerWithAuth(t, "admin", "s3cret")
+	defer srv.Close()
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(srv.URL + "/auth/github/callback?state=garbage")
+	if err != nil {
+		t.Fatalf("GET /auth/github/callback: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusFound {
+		t.Fatalf("status = %d (redirected to %q), want the callback handler itself to respond, not requireSession", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
 

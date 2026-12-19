@@ -20,6 +20,9 @@ message BuildSource {
   string branch = 2;
   string dockerfile_path = 3;
   string context_path = 4;
+  // Short-lived credential (e.g. a GitHub OAuth token) used only for the
+  // clone step. Never propagated into the built container's environment.
+  string clone_token = 5;
 }
 
 message Container {

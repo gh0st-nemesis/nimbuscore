@@ -75,6 +75,8 @@ func main() {
 	dashboardPassword := fs.String("dashboard-password", "", "HTTP basic auth password for the dashboard (empty disables auth — dev only)")
 	agentLogPort := fs.Int("agent-log-port", 10250, "port each node's nimbus-agent serves container logs on (see nimbus-agent -log-addr)")
 	agentFilesPort := fs.Int("agent-files-port", 10251, "port each node's nimbus-agent serves volume file operations on (see nimbus-agent -files-addr)")
+	githubOAuthClientID := fs.String("github-oauth-client-id", "", "GitHub OAuth App client ID, enables the dashboard's 'Connect GitHub' repo picker (empty disables it)")
+	githubOAuthClientSecret := fs.String("github-oauth-client-secret", "", "GitHub OAuth App client secret; callback URL must be <dashboard-addr>/auth/github/callback")
 	fs.Parse(os.Args[1:])
 
 	if *joinToken == "" {
@@ -184,7 +186,8 @@ func main() {
 	namespaceSvc := apiserver.NewNamespaceService(raftStore)
 	v1.RegisterNamespaceServiceServer(srv.GRPCServer(), namespaceSvc)
 	v1.RegisterPolicyServiceServer(srv.GRPCServer(), apiserver.NewPolicyService(raftStore, policyEngine))
-	v1.RegisterSecretServiceServer(srv.GRPCServer(), apiserver.NewSecretService(raftStore))
+	secretSvc := apiserver.NewSecretService(raftStore)
+	v1.RegisterSecretServiceServer(srv.GRPCServer(), secretSvc)
 	v1.RegisterBackupServiceServer(srv.GRPCServer(), apiserver.NewBackupService(raftStore))
 	v1.RegisterFederationServiceServer(srv.GRPCServer(), apiserver.NewFederationService(federation.NewRegistry()))
 	v1.RegisterFinOpsServiceServer(srv.GRPCServer(), apiserver.NewFinOpsService(pods, finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour}))
@@ -214,18 +217,21 @@ func main() {
 	go controller.RunWhileLeader(ctx, raftStore, mgr, 0)
 
 	dashboardHandler, err := dashboard.NewHandler(dashboard.Config{
-		Nodes:          nodes,
-		Pods:           pods,
-		DeploymentSvc:  deploymentSvc,
-		Services:       serviceSvc,
-		Namespaces:     namespaceSvc,
-		Volumes:        volumeSvc,
-		GitOps:         gitOpsReconciler,
-		CostModel:      finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour},
-		Username:       *dashboardUsername,
-		Password:       *dashboardPassword,
-		AgentLogPort:   *agentLogPort,
-		AgentFilesPort: *agentFilesPort,
+		Nodes:              nodes,
+		Pods:               pods,
+		DeploymentSvc:      deploymentSvc,
+		Services:           serviceSvc,
+		Namespaces:         namespaceSvc,
+		Volumes:            volumeSvc,
+		GitOps:             gitOpsReconciler,
+		CostModel:          finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour},
+		Username:           *dashboardUsername,
+		Password:           *dashboardPassword,
+		AgentLogPort:       *agentLogPort,
+		AgentFilesPort:     *agentFilesPort,
+		SecretSvc:          secretSvc,
+		GithubClientID:     *githubOAuthClientID,
+		GithubClientSecret: *githubOAuthClientSecret,
 	})
 	if err != nil {
 		log.Fatalf("apiserver: dashboard: %v", err)

@@ -70,6 +70,39 @@ func (s *sessionAuth) validToken(token string) bool {
 	return time.Now().Unix() < expiry
 }
 
+// signState produces a short-lived, purpose-bound CSRF token using the same
+// timestamp+HMAC scheme as issueToken/validToken, generalized for one-off
+// flows (like an OAuth "state" param) that need their own TTL instead of the
+// 24h session lifetime.
+func (s *sessionAuth) signState(purpose string, ttl time.Duration) string {
+	expiry := strconv.FormatInt(time.Now().Add(ttl).Unix(), 10)
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(purpose + "." + expiry)) //nolint:errcheck
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return expiry + "." + sig
+}
+
+func (s *sessionAuth) verifyState(purpose, token string) bool {
+	expiryStr, sigB64, ok := strings.Cut(token, ".")
+	if !ok {
+		return false
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, s.secret)
+	mac.Write([]byte(purpose + "." + expiryStr)) //nolint:errcheck
+	if !hmac.Equal(sig, mac.Sum(nil)) {
+		return false
+	}
+	expiry, err := strconv.ParseInt(expiryStr, 10, 64)
+	if err != nil {
+		return false
+	}
+	return time.Now().Unix() < expiry
+}
+
 func (s *sessionAuth) isAuthenticated(r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {

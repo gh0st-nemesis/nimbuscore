@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -25,18 +26,23 @@ import (
 var staticFiles embed.FS
 
 type Config struct {
-	Nodes          *registry.Registry[*v1.Node]
-	Pods           *registry.Registry[*v1.Pod]
-	DeploymentSvc  v1.DeploymentServiceServer
-	Services       v1.ServiceServiceServer
-	Namespaces     v1.NamespaceServiceServer
-	Volumes        v1.VolumeServiceServer
-	GitOps         *gitops.Reconciler
-	CostModel      finops.CostModel
-	Username       string
-	Password       string
-	AgentLogPort   int
-	AgentFilesPort int
+	Nodes              *registry.Registry[*v1.Node]
+	Pods               *registry.Registry[*v1.Pod]
+	DeploymentSvc      v1.DeploymentServiceServer
+	Services           v1.ServiceServiceServer
+	Namespaces         v1.NamespaceServiceServer
+	Volumes            v1.VolumeServiceServer
+	GitOps             *gitops.Reconciler
+	CostModel          finops.CostModel
+	Username           string
+	Password           string
+	AgentLogPort       int
+	AgentFilesPort     int
+	SecretSvc          v1.SecretServiceServer
+	GithubClientID     string
+	GithubClientSecret string
+
+	github *githubOAuth
 }
 
 func NewHandler(cfg Config) (http.Handler, error) {
@@ -44,6 +50,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	sess := newSessionAuth(cfg.Username, cfg.Password, static)
+	cfg.github = newGithubOAuth(cfg.GithubClientID, cfg.GithubClientSecret, cfg.SecretSvc, sess)
 
 	appMux := http.NewServeMux()
 	appMux.Handle("/", http.FileServer(http.FS(static)))
@@ -57,14 +66,24 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	appMux.HandleFunc("/api/logs", cfg.handleLogs)
 	appMux.HandleFunc("/api/namespaces", cfg.handleNamespaces)
 	appMux.HandleFunc("/api/files", cfg.handleFiles)
+	appMux.HandleFunc("/auth/github/login", cfg.github.handleLogin)
+	appMux.HandleFunc("/api/github/repos", cfg.github.handleRepos)
+	appMux.HandleFunc("/api/github/token", cfg.github.handleDisconnect)
 
 	mux := http.NewServeMux()
+	// /auth/github/callback is deliberately NOT behind requireSession: it's
+	// reached via a top-level redirect coming back from github.com, and its
+	// own signed "state" param (verified inside handleCallback, minted only
+	// by our own /auth/github/login) is what actually proves the request is
+	// legitimate — requiring a session cookie on top of that just makes the
+	// round trip fragile against browsers/extensions that don't carry
+	// cookies across that redirect chain, with no real security upside.
+	mux.HandleFunc("/auth/github/callback", cfg.github.handleCallback)
 	if cfg.Password == "" {
 		mux.Handle("/", appMux)
 		return mux, nil
 	}
 
-	sess := newSessionAuth(cfg.Username, cfg.Password, static)
 	mux.HandleFunc("/login", sess.handleLoginPage)
 	mux.HandleFunc("/api/login", sess.handleLogin)
 	mux.HandleFunc("/api/logout", sess.handleLogout)
@@ -299,6 +318,20 @@ func (cfg Config) handleFiles(w http.ResponseWriter, r *http.Request) {
 	proxyToAgent(w, r, internalIP, port, "/files/"+op)
 }
 
+// redactCloneTokens blanks any BuildSource.CloneToken before a Deployment is
+// serialized back to the dashboard frontend — it's a write-only credential
+// consumed by the agent's clone step, never something an API response
+// should echo back to the browser.
+func redactCloneTokens(deployments ...*v1.Deployment) {
+	for _, d := range deployments {
+		for _, c := range d.GetSpec().GetTemplate().GetContainers() {
+			if c.GetBuildSource().GetCloneToken() != "" {
+				c.BuildSource.CloneToken = ""
+			}
+		}
+	}
+}
+
 func (cfg Config) handleDeployments(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -307,6 +340,7 @@ func (cfg Config) handleDeployments(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		redactCloneTokens(resp.GetItems()...)
 		writeProto(w, resp)
 
 	case http.MethodPost:
@@ -340,6 +374,23 @@ type createDeploymentRequest struct {
 	AddPersistentStorage bool              `json:"addPersistentStorage"`
 	MountPath            string            `json:"mountPath"`
 	Links                []string          `json:"links"`
+}
+
+// resolveGithubCloneToken returns the stored GitHub OAuth token when repoURL
+// points at github.com and a token is available, so the agent can clone
+// private repos — empty otherwise (including when the URL isn't GitHub at
+// all, in which case attaching credentials would be pointless).
+func (cfg Config) resolveGithubCloneToken(ctx context.Context, repoURL string) string {
+	u, err := url.Parse(repoURL)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "github.com" && host != "www.github.com" {
+		return ""
+	}
+	token, _ := cfg.github.storedToken(ctx)
+	return token
 }
 
 // linksToLabel is a well-known deployment label recording the names of other
@@ -400,6 +451,7 @@ func (cfg Config) handleCreateDeployment(w http.ResponseWriter, r *http.Request)
 			Branch:         req.GitBranch,
 			DockerfilePath: req.GitDockerfile,
 			ContextPath:    req.GitContext,
+			CloneToken:     cfg.resolveGithubCloneToken(r.Context(), req.GitRepoURL),
 		}
 	}
 	if req.CPUMillis > 0 || req.MemoryBytes > 0 {
@@ -462,6 +514,7 @@ func (cfg Config) handleCreateDeployment(w http.ResponseWriter, r *http.Request)
 		cfg.restartOwnedPods(r.Context(), req.Namespace, req.Name)
 	}
 
+	redactCloneTokens(created)
 	depJSON, err := protojson.Marshal(created)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -559,6 +612,7 @@ func (cfg Config) handleScaleDeployment(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	redactCloneTokens(updated)
 	writeProto(w, updated)
 }
 
