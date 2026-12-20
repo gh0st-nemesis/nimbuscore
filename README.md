@@ -217,9 +217,11 @@ développement). Deux méthodes, cumulables (une image passe si l'une des deux l
   (Fulcio/Rekor) ne sont pas prises en charge.
 - **nimbusctl sign-image** (format maison) : `-image-signing-pubkey` et `-image-trust-file`.
 
-Limite connue : la vérification porte sur le digest vers lequel pointait le tag au moment de
-l'admission ; référencer les images par digest (`image@sha256:…`) évite qu'un tag soit redirigé
-ensuite.
+Avec cosign, l'admission remplace le tag par le digest vérifié (`nginx:1.27` devient
+`nginx@sha256:…`) : les nœuds exécutent exactement l'image contrôlée, même si le tag est redirigé
+ensuite. Pour passer à une nouvelle version d'un même tag, réappliquer le déploiement (ou
+l'enregistrer depuis le dashboard) : le tag est re-vérifié et le nouveau digest déclenche une mise à
+jour progressive.
 
 ## Services et trafic entre applications
 

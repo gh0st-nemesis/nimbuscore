@@ -497,6 +497,28 @@ func (vs anyImageVerifier) Verify(ctx context.Context, image string) error {
 	return errors.Join(errs...)
 }
 
+// Resolve pins the image when a verifier that can (cosign) accepts it;
+// an image accepted only by a verifier that can't is left as written.
+func (vs anyImageVerifier) Resolve(ctx context.Context, image string) (string, error) {
+	var errs []error
+	for _, v := range vs {
+		if r, ok := v.(admission.ImageResolver); ok {
+			pinned, err := r.Resolve(ctx, image)
+			if err == nil {
+				return pinned, nil
+			}
+			errs = append(errs, err)
+			continue
+		}
+		if err := v.Verify(ctx, image); err == nil {
+			return image, nil
+		} else {
+			errs = append(errs, err)
+		}
+	}
+	return "", errors.Join(errs...)
+}
+
 // resolveAdvertiseAPIAddr returns the gRPC address other replicas should
 // dial: the explicit flag if set, else the -raft-addr host (which already
 // has to be reachable by them) with the -api-addr port.

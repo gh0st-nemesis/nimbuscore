@@ -258,3 +258,35 @@ func TestLoadDockerConfigSendsBasicAuth(t *testing.T) {
 		t.Errorf("Authorization = %q", gotAuth)
 	}
 }
+
+func TestPinDigest(t *testing.T) {
+	d := "sha256:" + strings.Repeat("e", 64)
+	for in, want := range map[string]string{
+		"nginx:1.27":            "nginx@" + d,
+		"nginx":                 "nginx@" + d,
+		"localhost:5000/app:v1": "localhost:5000/app@" + d,
+		"ghcr.io/org/app@sha256:" + strings.Repeat("f", 64): "ghcr.io/org/app@" + d,
+	} {
+		if got := PinDigest(in, d); got != want {
+			t.Errorf("PinDigest(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestResolvePinsTheVerifiedDigest(t *testing.T) {
+	f := newFakeRegistry(t, "org/app")
+	key := newKey(t)
+	f.sign(t, key, payloadFor(f.host()+"/org/app", f.digest))
+	pinned, err := verifierFor(f, key).Resolve(context.Background(), f.host()+"/org/app:v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinned != f.host()+"/org/app@"+f.digest {
+		t.Fatalf("Resolve = %q", pinned)
+	}
+	// The pinned reference verifies too (and stays the same).
+	again, err := verifierFor(f, key).Resolve(context.Background(), pinned)
+	if err != nil || again != pinned {
+		t.Fatalf("Resolve(pinned) = %q, %v", again, err)
+	}
+}

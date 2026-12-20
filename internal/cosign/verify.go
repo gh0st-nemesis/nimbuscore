@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -40,50 +41,84 @@ type Verifier struct {
 	Now      func() time.Time
 
 	mu    sync.Mutex
-	cache map[string]time.Time // image ref -> verified until
+	cache map[string]cachedVerification // image ref -> result
+}
+
+type cachedVerification struct {
+	digest string
+	until  time.Time
 }
 
 // NewVerifier verifies with keys, through reg.
 func NewVerifier(keys []*ecdsa.PublicKey, reg *Registry) *Verifier {
-	return &Verifier{Keys: keys, Registry: reg, CacheTTL: 5 * time.Minute, Now: time.Now, cache: map[string]time.Time{}}
+	return &Verifier{Keys: keys, Registry: reg, CacheTTL: 5 * time.Minute, Now: time.Now, cache: map[string]cachedVerification{}}
 }
 
 // Verify implements admission.ImageVerifier.
 func (v *Verifier) Verify(ctx context.Context, image string) error {
+	_, err := v.verifiedDigest(ctx, image)
+	return err
+}
+
+// Resolve verifies image and returns it pinned to the digest that was
+// verified (repository@sha256:…), so the node runs exactly what was
+// checked even if the tag moves afterwards. Implements
+// admission.ImageResolver.
+func (v *Verifier) Resolve(ctx context.Context, image string) (string, error) {
+	digest, err := v.verifiedDigest(ctx, image)
+	if err != nil {
+		return "", err
+	}
+	return PinDigest(image, digest), nil
+}
+
+// PinDigest rewrites image to name@digest, dropping any tag.
+func PinDigest(image, digest string) string {
+	name := image
+	if i := strings.Index(name, "@"); i >= 0 {
+		name = name[:i]
+	}
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		name = name[:i]
+	}
+	return name + "@" + digest
+}
+
+func (v *Verifier) verifiedDigest(ctx context.Context, image string) (string, error) {
 	v.mu.Lock()
-	until, cached := v.cache[image]
+	c, cached := v.cache[image]
 	v.mu.Unlock()
-	if cached && v.Now().Before(until) {
-		return nil
+	if cached && v.Now().Before(c.until) {
+		return c.digest, nil
 	}
 
 	ref, err := ParseReference(image)
 	if err != nil {
-		return err
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	digest, err := v.Registry.ResolveDigest(ctx, ref)
 	if err != nil {
-		return fmt.Errorf("cosign: %w", err)
+		return "", fmt.Errorf("cosign: %w", err)
 	}
 	sigs, err := v.Registry.signatures(ctx, ref, digest)
 	if err != nil {
-		return fmt.Errorf("cosign: fetch signatures of %s: %w", ref, err)
+		return "", fmt.Errorf("cosign: fetch signatures of %s: %w", ref, err)
 	}
 	if len(sigs) == 0 {
-		return fmt.Errorf("cosign: %s (%s) has no cosign signature", ref, digest)
+		return "", fmt.Errorf("cosign: %s (%s) has no cosign signature", ref, digest)
 	}
 	var lastErr error
 	for _, s := range sigs {
 		if lastErr = v.check(s, ref, digest); lastErr == nil {
 			v.mu.Lock()
-			v.cache[image] = v.Now().Add(v.CacheTTL)
+			v.cache[image] = cachedVerification{digest: digest, until: v.Now().Add(v.CacheTTL)}
 			v.mu.Unlock()
-			return nil
+			return digest, nil
 		}
 	}
-	return fmt.Errorf("cosign: no valid signature for %s (%s): %w", ref, digest, lastErr)
+	return "", fmt.Errorf("cosign: no valid signature for %s (%s): %w", ref, digest, lastErr)
 }
 
 func (v *Verifier) check(s signedPayload, ref Reference, digest string) error {
