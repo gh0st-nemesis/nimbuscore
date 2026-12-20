@@ -201,6 +201,15 @@ Limite connue : la vérification porte sur le digest vers lequel pointait le tag
 l'admission ; référencer les images par digest (`image@sha256:…`) évite qu'un tag soit redirigé
 ensuite.
 
+## Services et trafic entre applications
+
+Chaque worker écoute sur le NodePort de chaque Service et répartit les connexions entre tous les
+pods du Service : ceux du nœud d'abord, puis ceux des autres nœuds (joints sur leur propre port, les
+pods utilisant le réseau de l'hôte). Une connexion refusée par un pod est retentée sur un autre, et
+un pod qui échoue 3 fois de suite est écarté 15 s. Il faut donc que les ports des pods soient
+ouverts entre workers. Une fois établie, une connexion est un simple tuyau : pas de nouvelle
+tentative au niveau des requêtes, ni de mTLS entre applications.
+
 ## Haute disponibilité
 
 Plusieurs `nimbus-apiserver` peuvent former un cluster Raft (`-bootstrap` sur le premier,
@@ -249,7 +258,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | Sauvegarde / restauration | ✅ (API gRPC ; pas encore de commande nimbusctl) |
 | FinOps (estimation des coûts) | ✅ |
 | Politiques réseau | ⚠️ expérimental : stockées et évaluables, **pas appliquées** (pas de dataplane) |
-| Mesh | ⚠️ partiel : retries et circuit breaker agent → control plane uniquement |
+| Mesh | ⚠️ partiel : répartition, nouvelle tentative et circuit breaker sur les Services (couche 4) ; pas de mTLS entre applications |
 | Fédération multi-cluster | ⚠️ partiel : registre de clusters et liste des pods fédérés |
 | Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu |
 | Mises à jour progressives avec rollback automatique | ✅ (pas encore de contrôles applicatifs du type health check HTTP) |
