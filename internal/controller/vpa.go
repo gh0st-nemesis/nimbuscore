@@ -13,10 +13,10 @@ import (
 	"github.com/gh0st-nemesis/nimbuscore/internal/registry"
 )
 
-// VerticalAutoscaler sizes the memory request of a deployment's containers
-// from what its pods use (memory is the usage the agents report).
+// VerticalAutoscaler sizes the memory and CPU requests of a deployment's
+// containers from what its pods use.
 //
-// It follows a peak of the pods' memory that decays by half every
+// For each resource it follows a peak of the pods' usage that decays by half every
 // peakHalfLife, so a spike counts for about a day and then fades, and
 // recommends that peak plus headroom, rounded up and clamped to the
 // deployment's bounds. In AUTO mode it writes the recommendation into the
@@ -37,6 +37,8 @@ const (
 	vpaMinChange   = 0.2      // apply only beyond a 20% difference
 	vpaCooldown    = 30 * time.Minute
 	vpaFloorMemory = 32 << 20 // never recommend under 32 MiB
+	vpaRoundCPU    = 10       // millicores
+	vpaFloorCPU    = 10       // never recommend under 10m
 )
 
 func NewVerticalAutoscaler(deployments *registry.Registry[*v1.Deployment], pods *registry.Registry[*v1.Pod], resync time.Duration) *VerticalAutoscaler {
@@ -82,6 +84,21 @@ func decayedPeak(peak int64, updated, now time.Time) float64 {
 	return float64(peak) * math.Pow(0.5, float64(elapsed)/float64(peakHalfLife))
 }
 
+// recommendCPU turns a CPU peak (millicores) into a request.
+func recommendCPU(peak float64, cfg *v1.VerticalAutoscaling) int64 {
+	want := int64(math.Ceil(peak*vpaHeadroom/vpaRoundCPU)) * vpaRoundCPU
+	if want < vpaFloorCPU {
+		want = vpaFloorCPU
+	}
+	if min := cfg.GetMinCpuMillis(); min > 0 && want < min {
+		want = min
+	}
+	if max := cfg.GetMaxCpuMillis(); max > 0 && want > max {
+		want = max
+	}
+	return want
+}
+
 // recommendMemory turns a peak into a request.
 func recommendMemory(peak float64, cfg *v1.VerticalAutoscaling) int64 {
 	want := int64(math.Ceil(peak*vpaHeadroom/vpaRoundTo)) * vpaRoundTo
@@ -114,7 +131,7 @@ func (r *VerticalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deployment)
 	if containers == 0 {
 		return nil
 	}
-	var sample int64
+	var sample, cpuSample int64
 	for _, p := range all {
 		if p.GetMetadata().GetLabels()[OwnerDeploymentLabel] != d.GetMetadata().GetName() ||
 			p.GetStatus().GetPhase() != v1.PodPhase_POD_PHASE_RUNNING {
@@ -122,6 +139,9 @@ func (r *VerticalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deployment)
 		}
 		if m := p.GetStatus().GetMemoryUsageBytes() / int64(containers); m > sample {
 			sample = m
+		}
+		if c := p.GetStatus().GetCpuMillicores() / int64(containers); c > cpuSample {
+			cpuSample = c
 		}
 	}
 
@@ -133,7 +153,12 @@ func (r *VerticalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deployment)
 		current.Status = &v1.DeploymentStatus{}
 	}
 	st := current.Status
-	peak := decayedPeak(st.GetMemoryPeakBytes(), time.Unix(st.GetMemoryPeakUpdatedUnix(), 0), now)
+	lastUpdate := time.Unix(st.GetMemoryPeakUpdatedUnix(), 0)
+	peak := decayedPeak(st.GetMemoryPeakBytes(), lastUpdate, now)
+	cpuPeak := decayedPeak(st.GetCpuPeakMillicores(), lastUpdate, now)
+	if float64(cpuSample) > cpuPeak {
+		cpuPeak = float64(cpuSample)
+	}
 	if st.GetMemoryPeakUpdatedUnix() == 0 {
 		// First observation: start the cooldown, so nothing is applied
 		// before the peak has been watched for a while.
@@ -146,8 +171,13 @@ func (r *VerticalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deployment)
 		return nil // nothing running yet
 	}
 	st.MemoryPeakBytes = int64(peak)
+	st.CpuPeakMillicores = int64(cpuPeak)
 	st.MemoryPeakUpdatedUnix = now.Unix()
 	st.RecommendedMemoryBytes = recommendMemory(peak, cfg)
+	st.RecommendedCpuMillis = 0
+	if cpuPeak > 0 {
+		st.RecommendedCpuMillis = recommendCPU(cpuPeak, cfg)
+	}
 
 	ns, name := d.GetMetadata().GetNamespace(), d.GetMetadata().GetName()
 	if cfg.GetMode() == v1.VerticalAutoscalingMode_VERTICAL_AUTOSCALING_MODE_AUTO {
@@ -162,37 +192,48 @@ func (r *VerticalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deployment)
 		case st.GetRolloutStartedUnix() > 0:
 			// Let the rollout in progress finish first.
 		default:
-			if r.apply(current, st.RecommendedMemoryBytes) {
+			if r.apply(current, st.RecommendedMemoryBytes, st.RecommendedCpuMillis) {
 				st.VerticalAppliedUnix = now.Unix()
-				log.Printf("vertical-autoscaler: %s/%s: memory request set to %d MiB per container (peak %d MiB)", ns, name, st.RecommendedMemoryBytes>>20, int64(peak)>>20)
+				log.Printf("vertical-autoscaler: %s/%s: requests set to %d MiB / %dm CPU per container (peaks %d MiB / %dm)",
+					ns, name, st.RecommendedMemoryBytes>>20, st.RecommendedCpuMillis, int64(peak)>>20, int64(cpuPeak))
 			}
 		}
 	}
 	return r.deployments.Put(ctx, ns, name, current)
 }
 
-// apply sets the memory request of every container whose request differs
-// from want by more than vpaMinChange; limits below the new request are
-// raised with it. It reports whether the template changed.
-func (r *VerticalAutoscaler) apply(d *v1.Deployment, want int64) bool {
+// apply sets each container's memory request (and CPU request when a CPU
+// recommendation exists) where it differs from the recommendation by more
+// than vpaMinChange; limits below a new request are raised with it. It
+// reports whether the template changed.
+func (r *VerticalAutoscaler) apply(d *v1.Deployment, wantMem, wantCPU int64) bool {
 	tmpl := proto.Clone(d.GetSpec().GetTemplate()).(*v1.PodSpec)
 	changed := false
+	differs := func(have, want int64) bool {
+		return want > 0 && (have <= 0 || math.Abs(float64(want-have))/float64(have) > vpaMinChange)
+	}
 	for _, c := range tmpl.GetContainers() {
-		have := c.GetResources().GetRequests().GetMemoryBytes()
-		if have > 0 && math.Abs(float64(want-have))/float64(have) <= vpaMinChange {
-			continue
-		}
 		if c.Resources == nil {
 			c.Resources = &v1.ResourceRequirements{}
 		}
 		if c.Resources.Requests == nil {
 			c.Resources.Requests = &v1.ResourceList{}
 		}
-		c.Resources.Requests.MemoryBytes = want
-		if lim := c.Resources.GetLimits(); lim != nil && lim.GetMemoryBytes() > 0 && lim.GetMemoryBytes() < want {
-			lim.MemoryBytes = want
+		req, lim := c.Resources.Requests, c.Resources.GetLimits()
+		if differs(req.GetMemoryBytes(), wantMem) {
+			req.MemoryBytes = wantMem
+			if lim != nil && lim.GetMemoryBytes() > 0 && lim.GetMemoryBytes() < wantMem {
+				lim.MemoryBytes = wantMem
+			}
+			changed = true
 		}
-		changed = true
+		if differs(req.GetCpuMillis(), wantCPU) {
+			req.CpuMillis = wantCPU
+			if lim != nil && lim.GetCpuMillis() > 0 && lim.GetCpuMillis() < wantCPU {
+				lim.CpuMillis = wantCPU
+			}
+			changed = true
+		}
 	}
 	if changed {
 		d.Spec.Template = tmpl

@@ -132,3 +132,26 @@ func TestVPAOffDoesNothing(t *testing.T) {
 		t.Fatal("OFF mode wrote a recommendation")
 	}
 }
+
+func TestVPARecommendsAndAppliesCPU(t *testing.T) {
+	h := newVPAHarness(t, v1.VerticalAutoscalingMode_VERTICAL_AUTOSCALING_MODE_AUTO, 256)
+	h.pods.Put(h.ctx, "default", "app-0", &v1.Pod{ //nolint:errcheck
+		Metadata: &v1.ObjectMeta{Name: "app-0", Namespace: "default", Labels: map[string]string{OwnerDeploymentLabel: "app"}},
+		Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING, MemoryUsageBytes: 200 << 20, CpuMillicores: 400},
+	})
+	h.tick(time.Minute)
+	d := h.tick(vpaCooldown)
+	// 400m * 1.25 = 500m.
+	if got := d.GetStatus().GetRecommendedCpuMillis(); got != 500 {
+		t.Fatalf("CPU recommendation = %dm, want 500m", got)
+	}
+	if got := d.GetSpec().GetTemplate().GetContainers()[0].GetResources().GetRequests().GetCpuMillis(); got != 500 {
+		t.Fatalf("CPU request after AUTO = %dm, want 500m", got)
+	}
+	if recommendCPU(1, &v1.VerticalAutoscaling{MaxCpuMillis: 300}) != vpaFloorCPU {
+		t.Error("floor not applied")
+	}
+	if recommendCPU(10000, &v1.VerticalAutoscaling{MaxCpuMillis: 300}) != 300 {
+		t.Error("max bound not applied")
+	}
+}

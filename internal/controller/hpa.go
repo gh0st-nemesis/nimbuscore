@@ -68,8 +68,11 @@ func (r *HorizontalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deploymen
 	if len(containers) == 0 {
 		return nil
 	}
+	// Each requested resource is a target: 100% utilization means pods
+	// use exactly what they request. Scale on the busiest one.
 	targetMemory := containers[0].GetResources().GetRequests().GetMemoryBytes()
-	if targetMemory <= 0 {
+	targetCPU := containers[0].GetResources().GetRequests().GetCpuMillis()
+	if targetMemory <= 0 && targetCPU <= 0 {
 		return nil
 	}
 
@@ -78,7 +81,7 @@ func (r *HorizontalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deploymen
 		return err
 	}
 
-	var totalUtilization float64
+	var totalMem, totalCPU float64
 	var running int
 	for _, p := range all {
 		if p.GetMetadata().GetLabels()[OwnerDeploymentLabel] != d.GetMetadata().GetName() {
@@ -87,14 +90,21 @@ func (r *HorizontalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deploymen
 		if p.GetStatus().GetPhase() != v1.PodPhase_POD_PHASE_RUNNING {
 			continue
 		}
-		totalUtilization += float64(p.GetStatus().GetMemoryUsageBytes()) / float64(targetMemory)
+		if targetMemory > 0 {
+			totalMem += float64(p.GetStatus().GetMemoryUsageBytes()) / float64(targetMemory)
+		}
+		if targetCPU > 0 {
+			totalCPU += float64(p.GetStatus().GetCpuMillicores()) / float64(targetCPU)
+		}
 		running++
 	}
 	if running == 0 {
 		return nil
 	}
 
-	avgUtilization := totalUtilization / float64(running)
+	memUtilization := totalMem / float64(running)
+	cpuUtilization := totalCPU / float64(running)
+	avgUtilization := math.Max(memUtilization, cpuUtilization)
 	currentReplicas := d.GetSpec().GetReplicas()
 	if currentReplicas <= 0 {
 		currentReplicas = int32(running)
@@ -124,8 +134,8 @@ func (r *HorizontalAutoscaler) reconcileOne(ctx context.Context, d *v1.Deploymen
 		return nil
 	}
 
-	log.Printf("horizontal-autoscaler: %s/%s: scaling %d -> %d (avg memory utilization %.0f%%)",
-		d.GetMetadata().GetNamespace(), d.GetMetadata().GetName(), d.GetSpec().GetReplicas(), desired, avgUtilization*100)
+	log.Printf("horizontal-autoscaler: %s/%s: scaling %d -> %d (avg utilization: memory %.0f%%, CPU %.0f%%)",
+		d.GetMetadata().GetNamespace(), d.GetMetadata().GetName(), d.GetSpec().GetReplicas(), desired, memUtilization*100, cpuUtilization*100)
 
 	current, err := r.deployments.Get(ctx, d.GetMetadata().GetNamespace(), d.GetMetadata().GetName())
 	if err != nil {

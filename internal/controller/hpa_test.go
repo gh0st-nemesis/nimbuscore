@@ -220,3 +220,31 @@ func TestHPADisabledWithoutMaxReplicas(t *testing.T) {
 		t.Errorf("replicas changed to %d, want unchanged 2 (autoscaling disabled without max_replicas)", updated.GetSpec().GetReplicas())
 	}
 }
+
+func TestHPAScalesOnCPUWhenItIsTheBusiestResource(t *testing.T) {
+	ctx := context.Background()
+	r, deployments, pods := newTestHPA(t)
+	d := &v1.Deployment{
+		Metadata: &v1.ObjectMeta{Name: "api", Namespace: "default"},
+		Spec: &v1.DeploymentSpec{
+			Replicas: 1, MinReplicas: 1, MaxReplicas: 5,
+			Template: &v1.PodSpec{Containers: []*v1.Container{{
+				Name:      "api",
+				Resources: &v1.ResourceRequirements{Requests: &v1.ResourceList{MemoryBytes: 100 << 20, CpuMillis: 100}},
+			}}},
+		},
+	}
+	deployments.Put(ctx, "default", "api", d)  //nolint:errcheck
+	pods.Put(ctx, "default", "api-0", &v1.Pod{ //nolint:errcheck
+		Metadata: &v1.ObjectMeta{Name: "api-0", Namespace: "default", Labels: map[string]string{OwnerDeploymentLabel: "api"}},
+		// Memory at 50%, CPU at 200%: CPU decides.
+		Status: &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING, MemoryUsageBytes: 50 << 20, CpuMillicores: 200},
+	})
+	if err := r.reconcileOne(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := deployments.Get(ctx, "default", "api")
+	if got.GetSpec().GetReplicas() != 2 {
+		t.Fatalf("replicas = %d, want 2 (CPU at 200%% of its request)", got.GetSpec().GetReplicas())
+	}
+}
