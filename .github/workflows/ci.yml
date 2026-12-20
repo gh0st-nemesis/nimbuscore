@@ -30,6 +30,9 @@ jobs:
       - name: Build
         run: go build ./...
 
+      - name: Build for Windows (nimbusctl runs there)
+        run: GOOS=windows go build ./...
+
       - name: Vet
         run: go vet ./...
 
