@@ -27,6 +27,7 @@ type DeploymentReconciler struct {
 	volumes     *registry.Registry[*v1.Volume]
 	scheduler   scheduler.Scheduler
 	resync      time.Duration
+	now         func() time.Time
 }
 
 func NewDeploymentReconciler(
@@ -40,7 +41,7 @@ func NewDeploymentReconciler(
 	if resync <= 0 {
 		resync = 5 * time.Second
 	}
-	return &DeploymentReconciler{deployments: deployments, pods: pods, nodes: nodes, volumes: volumes, scheduler: sched, resync: resync}
+	return &DeploymentReconciler{deployments: deployments, pods: pods, nodes: nodes, volumes: volumes, scheduler: sched, resync: resync, now: time.Now}
 }
 
 func (r *DeploymentReconciler) Name() string { return "deployment-controller" }
@@ -73,7 +74,7 @@ func (r *DeploymentReconciler) reconcileAll(ctx context.Context) {
 }
 
 func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deployment) error {
-	owned, err := r.ownedPods(ctx, d)
+	owned, failedPods, err := r.ownedPodsAndFailures(ctx, d)
 	if err != nil {
 		return fmt.Errorf("list owned pods: %w", err)
 	}
@@ -158,21 +159,71 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 		}
 	}
 
+	hash := TemplateHash(d.GetSpec().GetTemplate())
+	now := r.now()
+	rollout := evaluateRollout(d, append(owned, failedPods...), hash, d.GetStatus(), now)
+
 	current, err := r.deployments.Get(ctx, d.GetMetadata().GetNamespace(), d.GetMetadata().GetName())
 	if err != nil {
 		return fmt.Errorf("re-fetch deployment before status update: %w", err)
 	}
-	current.Status = &v1.DeploymentStatus{
-		Replicas:      int32(len(owned)),
-		ReadyReplicas: ready,
+	if TemplateHash(current.GetSpec().GetTemplate()) != hash {
+		// Edited while we were working: the next reconcile starts over
+		// from the new template.
+		return nil
 	}
-	return r.deployments.Put(ctx, current.GetMetadata().GetNamespace(), current.GetMetadata().GetName(), current)
+	status, rollbackTo := nextStatus(current, d.GetStatus(), rollout, hash, want, now)
+	status.Replicas = int32(len(owned))
+	status.ReadyReplicas = ready
+	current.Status = status
+
+	ns, name := d.GetMetadata().GetNamespace(), d.GetMetadata().GetName()
+	if rollbackTo != nil {
+		log.Printf("deployment-controller: %s/%s: %s", ns, name, status.GetMessage())
+		current.Spec.Template = rollbackTo
+		if err := r.deployments.Put(ctx, ns, name, current); err != nil {
+			return err
+		}
+		// Remove the failing pods now rather than one by one: they are
+		// what the rollback is getting away from.
+		for _, p := range rollout.fresh {
+			if err := r.pods.Delete(ctx, p.GetMetadata().GetNamespace(), p.GetMetadata().GetName()); err != nil {
+				return fmt.Errorf("delete pod of the failed template: %w", err)
+			}
+		}
+		return nil
+	}
+	if status.GetMessage() != d.GetStatus().GetMessage() {
+		log.Printf("deployment-controller: %s/%s: %s", ns, name, status.GetMessage())
+	}
+
+	// Rolling replacement: one outdated pod at a time, and only once every
+	// pod already on the new template is running, so a broken template
+	// never takes down more than one replica before it is caught.
+	if len(rollout.outdated) > 0 && rollout.failure == "" && rollout.running == len(rollout.fresh) {
+		p := rollout.outdated[0]
+		if err := r.pods.Delete(ctx, p.GetMetadata().GetNamespace(), p.GetMetadata().GetName()); err != nil {
+			return fmt.Errorf("replace outdated pod: %w", err)
+		}
+		log.Printf("deployment-controller: %s/%s: replacing %s (template %s -> %s)", ns, name, p.GetMetadata().GetName(), podHash(p, hash), hash)
+	}
+
+	return r.deployments.Put(ctx, ns, name, current)
 }
 
 func (r *DeploymentReconciler) ownedPods(ctx context.Context, d *v1.Deployment) ([]*v1.Pod, error) {
+	owned, _, err := r.ownedPodsAndFailures(ctx, d)
+	return owned, err
+}
+
+// ownedPodsAndFailures is ownedPods that also returns the pods it just
+// removed for having failed, which the rollout logic counts as a failure of
+// the template they ran.
+func (r *DeploymentReconciler) ownedPodsAndFailures(ctx context.Context, d *v1.Deployment) ([]*v1.Pod, []*v1.Pod, error) {
+	var failed []*v1.Pod
 	all, err := r.pods.List(ctx, d.GetMetadata().GetNamespace())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	owned := all[:0]
@@ -184,13 +235,13 @@ func (r *DeploymentReconciler) ownedPods(ctx context.Context, d *v1.Deployment) 
 		if nodeName := p.GetSpec().GetNodeName(); nodeName != "" {
 			ready, err := r.nodeReady(ctx, nodeName)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if !ready {
 				log.Printf("deployment-controller: %s/%s: evicting %s from dead node %s",
 					d.GetMetadata().GetNamespace(), d.GetMetadata().GetName(), p.GetMetadata().GetName(), nodeName)
 				if err := r.pods.Delete(ctx, p.GetMetadata().GetNamespace(), p.GetMetadata().GetName()); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				continue
 			}
@@ -200,14 +251,17 @@ func (r *DeploymentReconciler) ownedPods(ctx context.Context, d *v1.Deployment) 
 			log.Printf("deployment-controller: %s/%s: replacing %s, reached terminal phase %s",
 				d.GetMetadata().GetNamespace(), d.GetMetadata().GetName(), p.GetMetadata().GetName(), phase)
 			if err := r.pods.Delete(ctx, p.GetMetadata().GetNamespace(), p.GetMetadata().GetName()); err != nil {
-				return nil, err
+				return nil, nil, err
+			}
+			if phase == v1.PodPhase_POD_PHASE_FAILED {
+				failed = append(failed, p)
 			}
 			continue
 		}
 
 		owned = append(owned, p)
 	}
-	return owned, nil
+	return owned, failed, nil
 }
 
 func (r *DeploymentReconciler) nodeReady(ctx context.Context, name string) (bool, error) {
@@ -365,9 +419,10 @@ func (r *DeploymentReconciler) claimVolumeNodes(ctx context.Context, d *v1.Deplo
 }
 
 func (r *DeploymentReconciler) newPod(d *v1.Deployment, index int) *v1.Pod {
-	labels := make(map[string]string, len(d.GetSpec().GetSelector())+1)
+	labels := make(map[string]string, len(d.GetSpec().GetSelector())+2)
 	maps.Copy(labels, d.GetSpec().GetSelector())
 	labels[OwnerDeploymentLabel] = d.GetMetadata().GetName()
+	labels[TemplateHashLabel] = TemplateHash(d.GetSpec().GetTemplate())
 
 	return &v1.Pod{
 		Metadata: &v1.ObjectMeta{

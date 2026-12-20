@@ -149,6 +149,18 @@ nimbusctl delete pod web
 nimbusctl run api --image=alpine:v1 --replicas=3 -- sleep 3600   # un Deployment
 ```
 
+## Mises à jour et rollback automatique
+
+Modifier le modèle d'un déploiement (image, commande, variables…), depuis `nimbusctl apply`,
+`nimbusctl edit`, GitOps ou le dashboard, déclenche une mise à jour progressive : les pods sont
+remplacés un par un, chacun seulement quand les pods déjà mis à jour tournent. Si un nouveau pod
+échoue, redémarre 3 fois, ou si la mise à jour n'est pas terminée au bout de
+`progress_deadline_seconds` (300 s par défaut), le contrôleur remet le dernier modèle qui a tourné
+correctement et le redéploie. `disable_auto_rollback: true` laisse au contraire la mise à jour en
+échec en l'état. L'état s'affiche dans la colonne ROLLOUT de `nimbusctl get deployments` (et dans
+`nimbusctl describe`). Dans le dashboard, enregistrer un déploiement sans rien changer le redéploie
+immédiatement (par exemple pour reconstruire depuis le dernier commit Git).
+
 ## Signature des images
 
 L'admission refuse toute image non signée (sauf `-insecure-skip-image-verification`, pour le
@@ -216,7 +228,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | Mesh | ⚠️ partiel : retries et circuit breaker agent → control plane uniquement |
 | Fédération multi-cluster | ⚠️ partiel : registre de clusters et liste des pods fédérés |
 | Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu |
-| Pipeline CI/CD intégré avec rollback automatique | ❌ prévu |
+| Mises à jour progressives avec rollback automatique | ✅ (pas encore de contrôles applicatifs du type health check HTTP) |
 | Nœuds Windows / macOS | ❌ prévu (Linux amd64 uniquement) |
 
 ## Développement

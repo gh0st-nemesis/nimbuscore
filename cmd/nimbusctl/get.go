@@ -114,11 +114,11 @@ func getDeployments(ctx context.Context, conn *grpc.ClientConn, namespace string
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tNAMESPACE\tREPLICAS\tREADY")
+	fmt.Fprintln(w, "NAME\tNAMESPACE\tREPLICAS\tREADY\tROLLOUT")
 	for _, d := range resp.GetItems() {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%d\n",
+		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\n",
 			d.GetMetadata().GetName(), d.GetMetadata().GetNamespace(),
-			d.GetSpec().GetReplicas(), d.GetStatus().GetReadyReplicas())
+			d.GetSpec().GetReplicas(), d.GetStatus().GetReadyReplicas(), d.GetStatus().GetMessage())
 	}
 	return w.Flush()
 }

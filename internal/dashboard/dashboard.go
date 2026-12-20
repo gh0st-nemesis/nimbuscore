@@ -351,9 +351,11 @@ func (cfg Config) handleFiles(w http.ResponseWriter, r *http.Request) {
 // should echo back to the browser.
 func redactCloneTokens(deployments ...*v1.Deployment) {
 	for _, d := range deployments {
-		for _, c := range d.GetSpec().GetTemplate().GetContainers() {
-			if c.GetBuildSource().GetCloneToken() != "" {
-				c.BuildSource.CloneToken = ""
+		for _, tmpl := range []*v1.PodSpec{d.GetSpec().GetTemplate(), d.GetStatus().GetStableTemplate()} {
+			for _, c := range tmpl.GetContainers() {
+				if c.GetBuildSource().GetCloneToken() != "" {
+					c.BuildSource.CloneToken = ""
+				}
 			}
 		}
 	}
@@ -537,7 +539,11 @@ func (cfg Config) handleCreateDeployment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if isEdit {
+	// A changed template is rolled out by the deployment controller, one
+	// pod at a time with automatic rollback. Saving an unchanged template
+	// is an explicit "redeploy" (e.g. rebuild a Git deployment from its
+	// branch's latest commit): restart the pods right away.
+	if isEdit && controller.TemplateHash(existing.GetSpec().GetTemplate()) == controller.TemplateHash(created.GetSpec().GetTemplate()) {
 		cfg.restartOwnedPods(r.Context(), req.Namespace, req.Name)
 	}
 

@@ -40,6 +40,12 @@ func (svc *deploymentService) CreateDeployment(ctx context.Context, req *v1.Crea
 		return nil, status.Errorf(codes.FailedPrecondition, "%v", err)
 	}
 
+	// Status belongs to the controller (it holds the last stable template
+	// an automatic rollback returns to): keep it, whatever the client sent.
+	d.Status = nil
+	if existing, err := svc.deployments.Get(ctx, meta.GetNamespace(), meta.GetName()); err == nil {
+		d.Status = existing.GetStatus()
+	}
 	if err := svc.deployments.Put(ctx, meta.GetNamespace(), meta.GetName(), d); err != nil {
 		return nil, status.Errorf(codes.Internal, "create deployment: %v", err)
 	}

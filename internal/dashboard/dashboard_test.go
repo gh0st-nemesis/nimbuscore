@@ -1019,7 +1019,7 @@ func TestDashboardEditDeploymentUpdatesEnvVars(t *testing.T) {
 	}
 }
 
-func TestDashboardEditDeploymentRestartsOwnedPods(t *testing.T) {
+func TestDashboardEditDeploymentLeavesRolloutToController(t *testing.T) {
 	handler, pods, _ := newTestHandler(t)
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
@@ -1040,8 +1040,30 @@ func TestDashboardEditDeploymentRestartsOwnedPods(t *testing.T) {
 		t.Fatalf("POST update: %v", err)
 	}
 
+	if _, err := pods.Get(t.Context(), "default", "web-0"); err != nil {
+		t.Error("a changed template deleted the running pods at once; the controller's rolling update (with rollback) should replace them")
+	}
+}
+
+func TestDashboardUnchangedSaveRedeploys(t *testing.T) {
+	handler, pods, _ := newTestHandler(t)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	body := `{"name":"web","namespace":"default","image":"nginx:alpine"}`
+	if _, err := http.Post(srv.URL+"/api/deployments", "application/json", strings.NewReader(body)); err != nil {
+		t.Fatalf("POST create: %v", err)
+	}
+	if err := pods.Put(t.Context(), "default", "web-0", &v1.Pod{
+		Metadata: &v1.ObjectMeta{Name: "web-0", Namespace: "default", Labels: map[string]string{controller.OwnerDeploymentLabel: "web"}},
+	}); err != nil {
+		t.Fatalf("seed pod: %v", err)
+	}
+	if _, err := http.Post(srv.URL+"/api/deployments", "application/json", strings.NewReader(body)); err != nil {
+		t.Fatalf("POST redeploy: %v", err)
+	}
 	if _, err := pods.Get(t.Context(), "default", "web-0"); err == nil {
-		t.Error("owned pod still exists after editing the deployment, want it deleted so the reconciler recreates it with the updated spec")
+		t.Error("saving an unchanged deployment should restart its pods (explicit redeploy)")
 	}
 }
 

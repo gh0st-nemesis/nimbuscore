@@ -129,6 +129,12 @@ func (r *Reconciler) Sync(ctx context.Context) error {
 		}
 		meta.Labels[ManagedByLabel] = ManagedByValue
 
+		// Keep the controller-owned status (rollout state, stable template).
+		d.Status = nil
+		if existing, err := r.deployments.Get(ctx, meta.GetNamespace(), meta.GetName()); err == nil {
+			d.Status = existing.GetStatus()
+		}
+
 		if err := r.deployments.Put(ctx, meta.GetNamespace(), meta.GetName(), &d); err != nil {
 			log.Printf("gitops-reconciler: apply %s/%s: %v", meta.GetNamespace(), meta.GetName(), err)
 			continue

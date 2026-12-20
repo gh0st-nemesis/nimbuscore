@@ -22,14 +22,20 @@ const (
 )
 
 type DeploymentSpec struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Replicas      int32                  `protobuf:"varint,1,opt,name=replicas,proto3" json:"replicas,omitempty"`
-	Selector      map[string]string      `protobuf:"bytes,2,rep,name=selector,proto3" json:"selector,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Template      *PodSpec               `protobuf:"bytes,3,opt,name=template,proto3" json:"template,omitempty"`
-	MinReplicas   int32                  `protobuf:"varint,4,opt,name=min_replicas,json=minReplicas,proto3" json:"min_replicas,omitempty"`
-	MaxReplicas   int32                  `protobuf:"varint,5,opt,name=max_replicas,json=maxReplicas,proto3" json:"max_replicas,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Replicas    int32                  `protobuf:"varint,1,opt,name=replicas,proto3" json:"replicas,omitempty"`
+	Selector    map[string]string      `protobuf:"bytes,2,rep,name=selector,proto3" json:"selector,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Template    *PodSpec               `protobuf:"bytes,3,opt,name=template,proto3" json:"template,omitempty"`
+	MinReplicas int32                  `protobuf:"varint,4,opt,name=min_replicas,json=minReplicas,proto3" json:"min_replicas,omitempty"`
+	MaxReplicas int32                  `protobuf:"varint,5,opt,name=max_replicas,json=maxReplicas,proto3" json:"max_replicas,omitempty"`
+	// How long a rollout of a new template may take before it is declared
+	// failed (0: 300 seconds).
+	ProgressDeadlineSeconds int32 `protobuf:"varint,6,opt,name=progress_deadline_seconds,json=progressDeadlineSeconds,proto3" json:"progress_deadline_seconds,omitempty"`
+	// Leave a failed rollout as it is instead of returning to the last
+	// template that ran healthily.
+	DisableAutoRollback bool `protobuf:"varint,7,opt,name=disable_auto_rollback,json=disableAutoRollback,proto3" json:"disable_auto_rollback,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *DeploymentSpec) Reset() {
@@ -97,10 +103,38 @@ func (x *DeploymentSpec) GetMaxReplicas() int32 {
 	return 0
 }
 
+func (x *DeploymentSpec) GetProgressDeadlineSeconds() int32 {
+	if x != nil {
+		return x.ProgressDeadlineSeconds
+	}
+	return 0
+}
+
+func (x *DeploymentSpec) GetDisableAutoRollback() bool {
+	if x != nil {
+		return x.DisableAutoRollback
+	}
+	return false
+}
+
 type DeploymentStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Replicas      int32                  `protobuf:"varint,1,opt,name=replicas,proto3" json:"replicas,omitempty"`
 	ReadyReplicas int32                  `protobuf:"varint,2,opt,name=ready_replicas,json=readyReplicas,proto3" json:"ready_replicas,omitempty"`
+	// Hash of the template the controller is rolling out (pods carry it in
+	// the nimbuscore.io/template-hash label).
+	TemplateHash string `protobuf:"bytes,3,opt,name=template_hash,json=templateHash,proto3" json:"template_hash,omitempty"`
+	// Last template whose rollout completed with every replica running,
+	// which an automatic rollback returns to.
+	StableTemplateHash string   `protobuf:"bytes,4,opt,name=stable_template_hash,json=stableTemplateHash,proto3" json:"stable_template_hash,omitempty"`
+	StableTemplate     *PodSpec `protobuf:"bytes,5,opt,name=stable_template,json=stableTemplate,proto3" json:"stable_template,omitempty"`
+	// When the rollout of template_hash started (Unix seconds), 0 when no
+	// rollout is in progress.
+	RolloutStartedUnix int64 `protobuf:"varint,6,opt,name=rollout_started_unix,json=rolloutStartedUnix,proto3" json:"rollout_started_unix,omitempty"`
+	// Outcome of the last rollout, for humans ("rollout complete", "rolled
+	// back: ...").
+	Message       string `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
+	RollbackCount int32  `protobuf:"varint,8,opt,name=rollback_count,json=rollbackCount,proto3" json:"rollback_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -145,6 +179,48 @@ func (x *DeploymentStatus) GetReplicas() int32 {
 func (x *DeploymentStatus) GetReadyReplicas() int32 {
 	if x != nil {
 		return x.ReadyReplicas
+	}
+	return 0
+}
+
+func (x *DeploymentStatus) GetTemplateHash() string {
+	if x != nil {
+		return x.TemplateHash
+	}
+	return ""
+}
+
+func (x *DeploymentStatus) GetStableTemplateHash() string {
+	if x != nil {
+		return x.StableTemplateHash
+	}
+	return ""
+}
+
+func (x *DeploymentStatus) GetStableTemplate() *PodSpec {
+	if x != nil {
+		return x.StableTemplate
+	}
+	return nil
+}
+
+func (x *DeploymentStatus) GetRolloutStartedUnix() int64 {
+	if x != nil {
+		return x.RolloutStartedUnix
+	}
+	return 0
+}
+
+func (x *DeploymentStatus) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *DeploymentStatus) GetRollbackCount() int32 {
+	if x != nil {
+		return x.RollbackCount
 	}
 	return 0
 }
@@ -213,19 +289,27 @@ var File_deployment_proto protoreflect.FileDescriptor
 
 const file_deployment_proto_rawDesc = "" +
 	"\n" +
-	"\x10deployment.proto\x12\rnimbuscore.v1\x1a\fcommon.proto\x1a\tpod.proto\"\xac\x02\n" +
+	"\x10deployment.proto\x12\rnimbuscore.v1\x1a\fcommon.proto\x1a\tpod.proto\"\x9c\x03\n" +
 	"\x0eDeploymentSpec\x12\x1a\n" +
 	"\breplicas\x18\x01 \x01(\x05R\breplicas\x12G\n" +
 	"\bselector\x18\x02 \x03(\v2+.nimbuscore.v1.DeploymentSpec.SelectorEntryR\bselector\x122\n" +
 	"\btemplate\x18\x03 \x01(\v2\x16.nimbuscore.v1.PodSpecR\btemplate\x12!\n" +
 	"\fmin_replicas\x18\x04 \x01(\x05R\vminReplicas\x12!\n" +
-	"\fmax_replicas\x18\x05 \x01(\x05R\vmaxReplicas\x1a;\n" +
+	"\fmax_replicas\x18\x05 \x01(\x05R\vmaxReplicas\x12:\n" +
+	"\x19progress_deadline_seconds\x18\x06 \x01(\x05R\x17progressDeadlineSeconds\x122\n" +
+	"\x15disable_auto_rollback\x18\a \x01(\bR\x13disableAutoRollback\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe0\x02\n" +
 	"\x10DeploymentStatus\x12\x1a\n" +
 	"\breplicas\x18\x01 \x01(\x05R\breplicas\x12%\n" +
-	"\x0eready_replicas\x18\x02 \x01(\x05R\rreadyReplicas\"\xaf\x01\n" +
+	"\x0eready_replicas\x18\x02 \x01(\x05R\rreadyReplicas\x12#\n" +
+	"\rtemplate_hash\x18\x03 \x01(\tR\ftemplateHash\x120\n" +
+	"\x14stable_template_hash\x18\x04 \x01(\tR\x12stableTemplateHash\x12?\n" +
+	"\x0fstable_template\x18\x05 \x01(\v2\x16.nimbuscore.v1.PodSpecR\x0estableTemplate\x120\n" +
+	"\x14rollout_started_unix\x18\x06 \x01(\x03R\x12rolloutStartedUnix\x12\x18\n" +
+	"\amessage\x18\a \x01(\tR\amessage\x12%\n" +
+	"\x0erollback_count\x18\b \x01(\x05R\rrollbackCount\"\xaf\x01\n" +
 	"\n" +
 	"Deployment\x125\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x19.nimbuscore.v1.ObjectMetaR\bmetadata\x121\n" +
@@ -256,14 +340,15 @@ var file_deployment_proto_goTypes = []any{
 var file_deployment_proto_depIdxs = []int32{
 	3, // 0: nimbuscore.v1.DeploymentSpec.selector:type_name -> nimbuscore.v1.DeploymentSpec.SelectorEntry
 	4, // 1: nimbuscore.v1.DeploymentSpec.template:type_name -> nimbuscore.v1.PodSpec
-	5, // 2: nimbuscore.v1.Deployment.metadata:type_name -> nimbuscore.v1.ObjectMeta
-	0, // 3: nimbuscore.v1.Deployment.spec:type_name -> nimbuscore.v1.DeploymentSpec
-	1, // 4: nimbuscore.v1.Deployment.status:type_name -> nimbuscore.v1.DeploymentStatus
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	4, // 2: nimbuscore.v1.DeploymentStatus.stable_template:type_name -> nimbuscore.v1.PodSpec
+	5, // 3: nimbuscore.v1.Deployment.metadata:type_name -> nimbuscore.v1.ObjectMeta
+	0, // 4: nimbuscore.v1.Deployment.spec:type_name -> nimbuscore.v1.DeploymentSpec
+	1, // 5: nimbuscore.v1.Deployment.status:type_name -> nimbuscore.v1.DeploymentStatus
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_deployment_proto_init() }

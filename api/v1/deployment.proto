@@ -13,11 +13,31 @@ message DeploymentSpec {
   PodSpec template = 3;
   int32 min_replicas = 4;
   int32 max_replicas = 5;
+  // How long a rollout of a new template may take before it is declared
+  // failed (0: 300 seconds).
+  int32 progress_deadline_seconds = 6;
+  // Leave a failed rollout as it is instead of returning to the last
+  // template that ran healthily.
+  bool disable_auto_rollback = 7;
 }
 
 message DeploymentStatus {
   int32 replicas = 1;
   int32 ready_replicas = 2;
+  // Hash of the template the controller is rolling out (pods carry it in
+  // the nimbuscore.io/template-hash label).
+  string template_hash = 3;
+  // Last template whose rollout completed with every replica running,
+  // which an automatic rollback returns to.
+  string stable_template_hash = 4;
+  PodSpec stable_template = 5;
+  // When the rollout of template_hash started (Unix seconds), 0 when no
+  // rollout is in progress.
+  int64 rollout_started_unix = 6;
+  // Outcome of the last rollout, for humans ("rollout complete", "rolled
+  // back: ...").
+  string message = 7;
+  int32 rollback_count = 8;
 }
 
 message Deployment {
