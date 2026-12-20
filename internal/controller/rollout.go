@@ -108,13 +108,11 @@ func evaluateRollout(d *v1.Deployment, owned []*v1.Pod, hash string, status *v1.
 // and, when the rollout failed and a rollback is due, the template to put
 // back (nil otherwise).
 func nextStatus(d *v1.Deployment, prev *v1.DeploymentStatus, st rolloutState, hash string, want int, now time.Time) (*v1.DeploymentStatus, *v1.PodSpec) {
-	next := &v1.DeploymentStatus{
-		TemplateHash:       prev.GetTemplateHash(),
-		StableTemplateHash: prev.GetStableTemplateHash(),
-		StableTemplate:     prev.GetStableTemplate(),
-		RolloutStartedUnix: prev.GetRolloutStartedUnix(),
-		Message:            prev.GetMessage(),
-		RollbackCount:      prev.GetRollbackCount(),
+	// Start from everything prev holds: other controllers (the vertical
+	// autoscaler) keep their state in the status too.
+	next := &v1.DeploymentStatus{}
+	if prev != nil {
+		next = proto.Clone(prev).(*v1.DeploymentStatus)
 	}
 	if next.TemplateHash != hash {
 		next.TemplateHash = hash

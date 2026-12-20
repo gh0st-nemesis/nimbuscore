@@ -279,6 +279,7 @@ func main() {
 	mgr.Register(controller.NewPodReconciler(pods, nodes, scheduler.New(), 0))
 	mgr.Register(controller.NewNodeHealthReconciler(nodes, 0, 0))
 	mgr.Register(controller.NewHorizontalAutoscaler(deployments, pods, nodes, 0))
+	mgr.Register(controller.NewVerticalAutoscaler(deployments, pods, 0))
 	mgr.Register(controller.NewKeyRotationReconciler(raftStore, *secretKeyRotationInterval))
 	var gitOpsReconciler *gitops.Reconciler
 	if *gitOpsRepoURL != "" {

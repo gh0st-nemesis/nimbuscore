@@ -161,6 +161,19 @@ correctement et le redéploie. `disable_auto_rollback: true` laisse au contraire
 `nimbusctl describe`). Dans le dashboard, enregistrer un déploiement sans rien changer le redéploie
 immédiatement (par exemple pour reconstruire depuis le dernier commit Git).
 
+## Autoscaling
+
+- **Horizontal** : avec `min_replicas`/`max_replicas`, le nombre de réplicas suit l'utilisation
+  mémoire par rapport à la mémoire demandée.
+- **Vertical** (`vertical_autoscaling` dans la spec) : la mémoire demandée par conteneur suit le
+  pic de consommation des pods (pic qui décroît de moitié chaque jour, +25 % de marge, bornes
+  `min_memory_bytes`/`max_memory_bytes`). Mode `VERTICAL_AUTOSCALING_MODE_RECOMMEND` : la
+  recommandation apparaît dans le statut (`nimbusctl describe`). Mode `…_AUTO` : elle est appliquée,
+  au plus toutes les 30 min et au-delà de 20 % d'écart, par une mise à jour progressive (donc avec
+  rollback). Le mode AUTO se limite à recommander quand l'autoscaling horizontal est actif sur le
+  même déploiement. Seule la mémoire est prise en compte : c'est la seule consommation remontée par
+  les agents.
+
 ## Signature des images
 
 L'admission refuse toute image non signée (sauf `-insecure-skip-image-verification`, pour le
@@ -218,7 +231,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | Build depuis Git (Dockerfile ou détection Node/statique), OAuth GitHub | ✅ |
 | Volumes persistants (driver CSI hostpath) | ✅ (un seul nœud par volume) |
 | Secrets chiffrés au repos, rotation de clé | ✅ |
-| Autoscaling horizontal (HPA) | ✅ (pas de VPA ni d'autoscaling des nœuds) |
+| Autoscaling horizontal et vertical (mémoire) | ✅ (pas d'autoscaling des nœuds : il faudrait piloter un fournisseur de machines) |
 | Observabilité OpenTelemetry | ✅ |
 | WASM/WASI (wazero) | ✅ |
 | GitOps (sync de manifests Deployment) | ✅ |

@@ -172,7 +172,9 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 		// from the new template.
 		return nil
 	}
-	status, rollbackTo := nextStatus(current, d.GetStatus(), rollout, hash, want, now)
+	// current, just re-read: its status carries what other controllers
+	// wrote since d was listed.
+	status, rollbackTo := nextStatus(current, current.GetStatus(), rollout, hash, want, now)
 	status.Replicas = int32(len(owned))
 	status.ReadyReplicas = ready
 	current.Status = status

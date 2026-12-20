@@ -21,6 +21,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type VerticalAutoscalingMode int32
+
+const (
+	VerticalAutoscalingMode_VERTICAL_AUTOSCALING_MODE_OFF VerticalAutoscalingMode = 0
+	// Compute and show a memory request, change nothing.
+	VerticalAutoscalingMode_VERTICAL_AUTOSCALING_MODE_RECOMMEND VerticalAutoscalingMode = 1
+	// Apply the recommendation to the template (a normal rollout, with
+	// automatic rollback).
+	VerticalAutoscalingMode_VERTICAL_AUTOSCALING_MODE_AUTO VerticalAutoscalingMode = 2
+)
+
+// Enum value maps for VerticalAutoscalingMode.
+var (
+	VerticalAutoscalingMode_name = map[int32]string{
+		0: "VERTICAL_AUTOSCALING_MODE_OFF",
+		1: "VERTICAL_AUTOSCALING_MODE_RECOMMEND",
+		2: "VERTICAL_AUTOSCALING_MODE_AUTO",
+	}
+	VerticalAutoscalingMode_value = map[string]int32{
+		"VERTICAL_AUTOSCALING_MODE_OFF":       0,
+		"VERTICAL_AUTOSCALING_MODE_RECOMMEND": 1,
+		"VERTICAL_AUTOSCALING_MODE_AUTO":      2,
+	}
+)
+
+func (x VerticalAutoscalingMode) Enum() *VerticalAutoscalingMode {
+	p := new(VerticalAutoscalingMode)
+	*p = x
+	return p
+}
+
+func (x VerticalAutoscalingMode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (VerticalAutoscalingMode) Descriptor() protoreflect.EnumDescriptor {
+	return file_deployment_proto_enumTypes[0].Descriptor()
+}
+
+func (VerticalAutoscalingMode) Type() protoreflect.EnumType {
+	return &file_deployment_proto_enumTypes[0]
+}
+
+func (x VerticalAutoscalingMode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use VerticalAutoscalingMode.Descriptor instead.
+func (VerticalAutoscalingMode) EnumDescriptor() ([]byte, []int) {
+	return file_deployment_proto_rawDescGZIP(), []int{0}
+}
+
 type DeploymentSpec struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Replicas    int32                  `protobuf:"varint,1,opt,name=replicas,proto3" json:"replicas,omitempty"`
@@ -33,7 +85,8 @@ type DeploymentSpec struct {
 	ProgressDeadlineSeconds int32 `protobuf:"varint,6,opt,name=progress_deadline_seconds,json=progressDeadlineSeconds,proto3" json:"progress_deadline_seconds,omitempty"`
 	// Leave a failed rollout as it is instead of returning to the last
 	// template that ran healthily.
-	DisableAutoRollback bool `protobuf:"varint,7,opt,name=disable_auto_rollback,json=disableAutoRollback,proto3" json:"disable_auto_rollback,omitempty"`
+	DisableAutoRollback bool                 `protobuf:"varint,7,opt,name=disable_auto_rollback,json=disableAutoRollback,proto3" json:"disable_auto_rollback,omitempty"`
+	VerticalAutoscaling *VerticalAutoscaling `protobuf:"bytes,8,opt,name=vertical_autoscaling,json=verticalAutoscaling,proto3" json:"vertical_autoscaling,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -117,6 +170,75 @@ func (x *DeploymentSpec) GetDisableAutoRollback() bool {
 	return false
 }
 
+func (x *DeploymentSpec) GetVerticalAutoscaling() *VerticalAutoscaling {
+	if x != nil {
+		return x.VerticalAutoscaling
+	}
+	return nil
+}
+
+// Vertical autoscaling sizes the memory request of the template's
+// containers from the memory the pods actually use.
+type VerticalAutoscaling struct {
+	state          protoimpl.MessageState  `protogen:"open.v1"`
+	Mode           VerticalAutoscalingMode `protobuf:"varint,1,opt,name=mode,proto3,enum=nimbuscore.v1.VerticalAutoscalingMode" json:"mode,omitempty"`
+	MinMemoryBytes int64                   `protobuf:"varint,2,opt,name=min_memory_bytes,json=minMemoryBytes,proto3" json:"min_memory_bytes,omitempty"`
+	MaxMemoryBytes int64                   `protobuf:"varint,3,opt,name=max_memory_bytes,json=maxMemoryBytes,proto3" json:"max_memory_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *VerticalAutoscaling) Reset() {
+	*x = VerticalAutoscaling{}
+	mi := &file_deployment_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerticalAutoscaling) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerticalAutoscaling) ProtoMessage() {}
+
+func (x *VerticalAutoscaling) ProtoReflect() protoreflect.Message {
+	mi := &file_deployment_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerticalAutoscaling.ProtoReflect.Descriptor instead.
+func (*VerticalAutoscaling) Descriptor() ([]byte, []int) {
+	return file_deployment_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *VerticalAutoscaling) GetMode() VerticalAutoscalingMode {
+	if x != nil {
+		return x.Mode
+	}
+	return VerticalAutoscalingMode_VERTICAL_AUTOSCALING_MODE_OFF
+}
+
+func (x *VerticalAutoscaling) GetMinMemoryBytes() int64 {
+	if x != nil {
+		return x.MinMemoryBytes
+	}
+	return 0
+}
+
+func (x *VerticalAutoscaling) GetMaxMemoryBytes() int64 {
+	if x != nil {
+		return x.MaxMemoryBytes
+	}
+	return 0
+}
+
 type DeploymentStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Replicas      int32                  `protobuf:"varint,1,opt,name=replicas,proto3" json:"replicas,omitempty"`
@@ -135,13 +257,19 @@ type DeploymentStatus struct {
 	// back: ...").
 	Message       string `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
 	RollbackCount int32  `protobuf:"varint,8,opt,name=rollback_count,json=rollbackCount,proto3" json:"rollback_count,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Vertical autoscaling: decaying peak of the pods' memory use, and the
+	// memory request it recommends per container.
+	MemoryPeakBytes        int64 `protobuf:"varint,9,opt,name=memory_peak_bytes,json=memoryPeakBytes,proto3" json:"memory_peak_bytes,omitempty"`
+	MemoryPeakUpdatedUnix  int64 `protobuf:"varint,10,opt,name=memory_peak_updated_unix,json=memoryPeakUpdatedUnix,proto3" json:"memory_peak_updated_unix,omitempty"`
+	RecommendedMemoryBytes int64 `protobuf:"varint,11,opt,name=recommended_memory_bytes,json=recommendedMemoryBytes,proto3" json:"recommended_memory_bytes,omitempty"`
+	VerticalAppliedUnix    int64 `protobuf:"varint,12,opt,name=vertical_applied_unix,json=verticalAppliedUnix,proto3" json:"vertical_applied_unix,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *DeploymentStatus) Reset() {
 	*x = DeploymentStatus{}
-	mi := &file_deployment_proto_msgTypes[1]
+	mi := &file_deployment_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -153,7 +281,7 @@ func (x *DeploymentStatus) String() string {
 func (*DeploymentStatus) ProtoMessage() {}
 
 func (x *DeploymentStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_deployment_proto_msgTypes[1]
+	mi := &file_deployment_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -166,7 +294,7 @@ func (x *DeploymentStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentStatus.ProtoReflect.Descriptor instead.
 func (*DeploymentStatus) Descriptor() ([]byte, []int) {
-	return file_deployment_proto_rawDescGZIP(), []int{1}
+	return file_deployment_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *DeploymentStatus) GetReplicas() int32 {
@@ -225,6 +353,34 @@ func (x *DeploymentStatus) GetRollbackCount() int32 {
 	return 0
 }
 
+func (x *DeploymentStatus) GetMemoryPeakBytes() int64 {
+	if x != nil {
+		return x.MemoryPeakBytes
+	}
+	return 0
+}
+
+func (x *DeploymentStatus) GetMemoryPeakUpdatedUnix() int64 {
+	if x != nil {
+		return x.MemoryPeakUpdatedUnix
+	}
+	return 0
+}
+
+func (x *DeploymentStatus) GetRecommendedMemoryBytes() int64 {
+	if x != nil {
+		return x.RecommendedMemoryBytes
+	}
+	return 0
+}
+
+func (x *DeploymentStatus) GetVerticalAppliedUnix() int64 {
+	if x != nil {
+		return x.VerticalAppliedUnix
+	}
+	return 0
+}
+
 type Deployment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Metadata      *ObjectMeta            `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
@@ -236,7 +392,7 @@ type Deployment struct {
 
 func (x *Deployment) Reset() {
 	*x = Deployment{}
-	mi := &file_deployment_proto_msgTypes[2]
+	mi := &file_deployment_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -248,7 +404,7 @@ func (x *Deployment) String() string {
 func (*Deployment) ProtoMessage() {}
 
 func (x *Deployment) ProtoReflect() protoreflect.Message {
-	mi := &file_deployment_proto_msgTypes[2]
+	mi := &file_deployment_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -261,7 +417,7 @@ func (x *Deployment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deployment.ProtoReflect.Descriptor instead.
 func (*Deployment) Descriptor() ([]byte, []int) {
-	return file_deployment_proto_rawDescGZIP(), []int{2}
+	return file_deployment_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Deployment) GetMetadata() *ObjectMeta {
@@ -289,7 +445,7 @@ var File_deployment_proto protoreflect.FileDescriptor
 
 const file_deployment_proto_rawDesc = "" +
 	"\n" +
-	"\x10deployment.proto\x12\rnimbuscore.v1\x1a\fcommon.proto\x1a\tpod.proto\"\x9c\x03\n" +
+	"\x10deployment.proto\x12\rnimbuscore.v1\x1a\fcommon.proto\x1a\tpod.proto\"\xf3\x03\n" +
 	"\x0eDeploymentSpec\x12\x1a\n" +
 	"\breplicas\x18\x01 \x01(\x05R\breplicas\x12G\n" +
 	"\bselector\x18\x02 \x03(\v2+.nimbuscore.v1.DeploymentSpec.SelectorEntryR\bselector\x122\n" +
@@ -297,10 +453,15 @@ const file_deployment_proto_rawDesc = "" +
 	"\fmin_replicas\x18\x04 \x01(\x05R\vminReplicas\x12!\n" +
 	"\fmax_replicas\x18\x05 \x01(\x05R\vmaxReplicas\x12:\n" +
 	"\x19progress_deadline_seconds\x18\x06 \x01(\x05R\x17progressDeadlineSeconds\x122\n" +
-	"\x15disable_auto_rollback\x18\a \x01(\bR\x13disableAutoRollback\x1a;\n" +
+	"\x15disable_auto_rollback\x18\a \x01(\bR\x13disableAutoRollback\x12U\n" +
+	"\x14vertical_autoscaling\x18\b \x01(\v2\".nimbuscore.v1.VerticalAutoscalingR\x13verticalAutoscaling\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe0\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
+	"\x13VerticalAutoscaling\x12:\n" +
+	"\x04mode\x18\x01 \x01(\x0e2&.nimbuscore.v1.VerticalAutoscalingModeR\x04mode\x12(\n" +
+	"\x10min_memory_bytes\x18\x02 \x01(\x03R\x0eminMemoryBytes\x12(\n" +
+	"\x10max_memory_bytes\x18\x03 \x01(\x03R\x0emaxMemoryBytes\"\xb3\x04\n" +
 	"\x10DeploymentStatus\x12\x1a\n" +
 	"\breplicas\x18\x01 \x01(\x05R\breplicas\x12%\n" +
 	"\x0eready_replicas\x18\x02 \x01(\x05R\rreadyReplicas\x12#\n" +
@@ -309,12 +470,21 @@ const file_deployment_proto_rawDesc = "" +
 	"\x0fstable_template\x18\x05 \x01(\v2\x16.nimbuscore.v1.PodSpecR\x0estableTemplate\x120\n" +
 	"\x14rollout_started_unix\x18\x06 \x01(\x03R\x12rolloutStartedUnix\x12\x18\n" +
 	"\amessage\x18\a \x01(\tR\amessage\x12%\n" +
-	"\x0erollback_count\x18\b \x01(\x05R\rrollbackCount\"\xaf\x01\n" +
+	"\x0erollback_count\x18\b \x01(\x05R\rrollbackCount\x12*\n" +
+	"\x11memory_peak_bytes\x18\t \x01(\x03R\x0fmemoryPeakBytes\x127\n" +
+	"\x18memory_peak_updated_unix\x18\n" +
+	" \x01(\x03R\x15memoryPeakUpdatedUnix\x128\n" +
+	"\x18recommended_memory_bytes\x18\v \x01(\x03R\x16recommendedMemoryBytes\x122\n" +
+	"\x15vertical_applied_unix\x18\f \x01(\x03R\x13verticalAppliedUnix\"\xaf\x01\n" +
 	"\n" +
 	"Deployment\x125\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x19.nimbuscore.v1.ObjectMetaR\bmetadata\x121\n" +
 	"\x04spec\x18\x02 \x01(\v2\x1d.nimbuscore.v1.DeploymentSpecR\x04spec\x127\n" +
-	"\x06status\x18\x03 \x01(\v2\x1f.nimbuscore.v1.DeploymentStatusR\x06statusB/Z-github.com/gh0st-nemesis/nimbuscore/api/v1;v1b\x06proto3"
+	"\x06status\x18\x03 \x01(\v2\x1f.nimbuscore.v1.DeploymentStatusR\x06status*\x89\x01\n" +
+	"\x17VerticalAutoscalingMode\x12!\n" +
+	"\x1dVERTICAL_AUTOSCALING_MODE_OFF\x10\x00\x12'\n" +
+	"#VERTICAL_AUTOSCALING_MODE_RECOMMEND\x10\x01\x12\"\n" +
+	"\x1eVERTICAL_AUTOSCALING_MODE_AUTO\x10\x02B/Z-github.com/gh0st-nemesis/nimbuscore/api/v1;v1b\x06proto3"
 
 var (
 	file_deployment_proto_rawDescOnce sync.Once
@@ -328,27 +498,32 @@ func file_deployment_proto_rawDescGZIP() []byte {
 	return file_deployment_proto_rawDescData
 }
 
-var file_deployment_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_deployment_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_deployment_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_deployment_proto_goTypes = []any{
-	(*DeploymentSpec)(nil),   // 0: nimbuscore.v1.DeploymentSpec
-	(*DeploymentStatus)(nil), // 1: nimbuscore.v1.DeploymentStatus
-	(*Deployment)(nil),       // 2: nimbuscore.v1.Deployment
-	nil,                      // 3: nimbuscore.v1.DeploymentSpec.SelectorEntry
-	(*PodSpec)(nil),          // 4: nimbuscore.v1.PodSpec
-	(*ObjectMeta)(nil),       // 5: nimbuscore.v1.ObjectMeta
+	(VerticalAutoscalingMode)(0), // 0: nimbuscore.v1.VerticalAutoscalingMode
+	(*DeploymentSpec)(nil),       // 1: nimbuscore.v1.DeploymentSpec
+	(*VerticalAutoscaling)(nil),  // 2: nimbuscore.v1.VerticalAutoscaling
+	(*DeploymentStatus)(nil),     // 3: nimbuscore.v1.DeploymentStatus
+	(*Deployment)(nil),           // 4: nimbuscore.v1.Deployment
+	nil,                          // 5: nimbuscore.v1.DeploymentSpec.SelectorEntry
+	(*PodSpec)(nil),              // 6: nimbuscore.v1.PodSpec
+	(*ObjectMeta)(nil),           // 7: nimbuscore.v1.ObjectMeta
 }
 var file_deployment_proto_depIdxs = []int32{
-	3, // 0: nimbuscore.v1.DeploymentSpec.selector:type_name -> nimbuscore.v1.DeploymentSpec.SelectorEntry
-	4, // 1: nimbuscore.v1.DeploymentSpec.template:type_name -> nimbuscore.v1.PodSpec
-	4, // 2: nimbuscore.v1.DeploymentStatus.stable_template:type_name -> nimbuscore.v1.PodSpec
-	5, // 3: nimbuscore.v1.Deployment.metadata:type_name -> nimbuscore.v1.ObjectMeta
-	0, // 4: nimbuscore.v1.Deployment.spec:type_name -> nimbuscore.v1.DeploymentSpec
-	1, // 5: nimbuscore.v1.Deployment.status:type_name -> nimbuscore.v1.DeploymentStatus
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	5, // 0: nimbuscore.v1.DeploymentSpec.selector:type_name -> nimbuscore.v1.DeploymentSpec.SelectorEntry
+	6, // 1: nimbuscore.v1.DeploymentSpec.template:type_name -> nimbuscore.v1.PodSpec
+	2, // 2: nimbuscore.v1.DeploymentSpec.vertical_autoscaling:type_name -> nimbuscore.v1.VerticalAutoscaling
+	0, // 3: nimbuscore.v1.VerticalAutoscaling.mode:type_name -> nimbuscore.v1.VerticalAutoscalingMode
+	6, // 4: nimbuscore.v1.DeploymentStatus.stable_template:type_name -> nimbuscore.v1.PodSpec
+	7, // 5: nimbuscore.v1.Deployment.metadata:type_name -> nimbuscore.v1.ObjectMeta
+	1, // 6: nimbuscore.v1.Deployment.spec:type_name -> nimbuscore.v1.DeploymentSpec
+	3, // 7: nimbuscore.v1.Deployment.status:type_name -> nimbuscore.v1.DeploymentStatus
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_deployment_proto_init() }
@@ -363,13 +538,14 @@ func file_deployment_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_deployment_proto_rawDesc), len(file_deployment_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   4,
+			NumEnums:      1,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_deployment_proto_goTypes,
 		DependencyIndexes: file_deployment_proto_depIdxs,
+		EnumInfos:         file_deployment_proto_enumTypes,
 		MessageInfos:      file_deployment_proto_msgTypes,
 	}.Build()
 	File_deployment_proto = out.File

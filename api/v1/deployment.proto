@@ -19,6 +19,24 @@ message DeploymentSpec {
   // Leave a failed rollout as it is instead of returning to the last
   // template that ran healthily.
   bool disable_auto_rollback = 7;
+  VerticalAutoscaling vertical_autoscaling = 8;
+}
+
+enum VerticalAutoscalingMode {
+  VERTICAL_AUTOSCALING_MODE_OFF = 0;
+  // Compute and show a memory request, change nothing.
+  VERTICAL_AUTOSCALING_MODE_RECOMMEND = 1;
+  // Apply the recommendation to the template (a normal rollout, with
+  // automatic rollback).
+  VERTICAL_AUTOSCALING_MODE_AUTO = 2;
+}
+
+// Vertical autoscaling sizes the memory request of the template's
+// containers from the memory the pods actually use.
+message VerticalAutoscaling {
+  VerticalAutoscalingMode mode = 1;
+  int64 min_memory_bytes = 2;
+  int64 max_memory_bytes = 3;
 }
 
 message DeploymentStatus {
@@ -38,6 +56,12 @@ message DeploymentStatus {
   // back: ...").
   string message = 7;
   int32 rollback_count = 8;
+  // Vertical autoscaling: decaying peak of the pods' memory use, and the
+  // memory request it recommends per container.
+  int64 memory_peak_bytes = 9;
+  int64 memory_peak_updated_unix = 10;
+  int64 recommended_memory_bytes = 11;
+  int64 vertical_applied_unix = 12;
 }
 
 message Deployment {
