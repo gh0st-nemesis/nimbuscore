@@ -20,13 +20,22 @@ type Config struct {
 	AuthInterceptor grpc.UnaryServerInterceptor
 }
 
+// MaxMessageBytes caps one gRPC message, both ways. gRPC's 4 MiB default
+// is too small for a backup of a real cluster (BackupService carries the
+// whole store in one message).
+const MaxMessageBytes = 256 << 20
+
 type Server struct {
 	addr string
 	grpc *grpc.Server
 }
 
 func New(cfg Config) *Server {
-	opts := []grpc.ServerOption{grpc.StatsHandler(otelgrpc.NewServerHandler())}
+	opts := []grpc.ServerOption{
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+		grpc.MaxRecvMsgSize(MaxMessageBytes),
+		grpc.MaxSendMsgSize(MaxMessageBytes),
+	}
 	if cfg.TLSConfig != nil {
 		opts = append(opts, grpc.Creds(credentials.NewTLS(cfg.TLSConfig)))
 	}

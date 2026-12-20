@@ -41,6 +41,8 @@ func main() {
 	root.AddCommand(newLogsCmd())
 	root.AddCommand(newDescribeCmd())
 	root.AddCommand(newEditCmd())
+	root.AddCommand(newBackupCmd())
+	root.AddCommand(newRestoreCmd())
 	root.AddCommand(newConfigCmd())
 	root.AddCommand(newGenerateKeyCmd())
 	root.AddCommand(newSignImageCmd())

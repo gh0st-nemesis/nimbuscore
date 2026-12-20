@@ -73,3 +73,38 @@ func TestBackupOfEmptyStoreReturnsNoEntries(t *testing.T) {
 		t.Errorf("backup of empty store has %d entries, want 0", len(dump.GetEntries()))
 	}
 }
+
+func TestRestoreRejectsNonRegistryKeys(t *testing.T) {
+	ctx := context.Background()
+	s := store.NewMemStore()
+	svc := apiserver.NewBackupService(s)
+	_, err := svc.RestoreBackup(ctx, &v1.RestoreBackupRequest{Backup: &v1.BackupData{Entries: []*v1.BackupEntry{
+		{Key: "/registry/pods/default/a", Value: []byte("a")},
+		{Key: "\x00nimbus/keyring/0000000000000001", Value: []byte("planted")},
+	}}})
+	if err == nil {
+		t.Fatal("RestoreBackup accepted an internal store key")
+	}
+	if _, err := s.Get(ctx, "/registry/pods/default/a"); err == nil {
+		t.Fatal("a rejected backup was partially restored")
+	}
+}
+
+func TestBackupEntriesAreSorted(t *testing.T) {
+	ctx := context.Background()
+	s := store.NewMemStore()
+	for _, k := range []string{"/registry/c", "/registry/a", "/registry/b"} {
+		s.Put(ctx, k, []byte("x")) //nolint:errcheck
+	}
+	dump, err := apiserver.NewBackupService(s).CreateBackup(ctx, &v1.CreateBackupRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range dump.GetEntries() {
+		got = append(got, e.GetKey())
+	}
+	if len(got) != 3 || got[0] != "/registry/a" || got[2] != "/registry/c" {
+		t.Errorf("entries not sorted: %v", got)
+	}
+}

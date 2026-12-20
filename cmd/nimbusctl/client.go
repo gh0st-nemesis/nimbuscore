@@ -19,7 +19,7 @@ type clientConfig struct {
 	clientName       string
 }
 
-func dial(ctx context.Context, cfg clientConfig) (*grpc.ClientConn, error) {
+func dial(ctx context.Context, cfg clientConfig, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
 	if cfg.controlPlaneAddr == "" {
 		return nil, fmt.Errorf("--control-plane-addr (or $NIMBUS_API_ADDR) is required")
 	}
@@ -42,9 +42,10 @@ func dial(ctx context.Context, cfg clientConfig) (*grpc.ClientConn, error) {
 		return nil, err
 	}
 
-	conn, err := grpc.NewClient(cfg.controlPlaneAddr,
+	opts := append([]grpc.DialOption{
 		grpc.WithTransportCredentials(credentials.NewTLS(svid.ClientTLSConfig(spiffeid.MatchMemberOf(selfID.TrustDomain())))),
-	)
+	}, extra...)
+	conn, err := grpc.NewClient(cfg.controlPlaneAddr, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", cfg.controlPlaneAddr, err)
 	}

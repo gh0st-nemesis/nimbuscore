@@ -2,6 +2,8 @@ package apiserver
 
 import (
 	"context"
+	"sort"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,15 +27,28 @@ func (svc *backupService) CreateBackup(ctx context.Context, _ *v1.CreateBackupRe
 		return nil, status.Errorf(codes.Internal, "list store contents: %v", err)
 	}
 
-	entries := make([]*v1.BackupEntry, 0, len(all))
-	for k, v := range all {
-		entries = append(entries, &v1.BackupEntry{Key: k, Value: v})
+	keys := make([]string, 0, len(all))
+	for k := range all {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys) // stable output: two backups of the same state diff cleanly
+	entries := make([]*v1.BackupEntry, 0, len(keys))
+	for _, k := range keys {
+		entries = append(entries, &v1.BackupEntry{Key: k, Value: all[k]})
 	}
 	return &v1.BackupData{Entries: entries}, nil
 }
 
 func (svc *backupService) RestoreBackup(ctx context.Context, req *v1.RestoreBackupRequest) (*v1.RestoreBackupResponse, error) {
 	entries := req.GetBackup().GetEntries()
+	for _, e := range entries {
+		// Only registry objects are restorable: internal store entries
+		// (encryption keyring, replica addresses) never appear in a backup,
+		// and accepting arbitrary keys would let a crafted file plant them.
+		if !strings.HasPrefix(e.GetKey(), "/") {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid backup key %q", e.GetKey())
+		}
+	}
 	for _, e := range entries {
 		if err := svc.store.Put(ctx, e.GetKey(), e.GetValue()); err != nil {
 			return nil, status.Errorf(codes.Internal, "restore key %s: %v", e.GetKey(), err)
