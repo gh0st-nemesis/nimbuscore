@@ -207,6 +207,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 
 ```bash
 make build      # binaires dans ./bin
+make install    # compile et installe dans /usr/local/bin (PREFIX=… pour changer)
 make test       # tests (make test-race avec le détecteur de courses)
 make lint       # gofmt + go vet
 make proto      # régénère api/v1/*.pb.go

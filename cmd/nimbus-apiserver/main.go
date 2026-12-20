@@ -6,6 +6,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -45,6 +46,42 @@ import (
 // placeholderValue is what packaging/apiserver.env ships for every secret;
 // starting with it would mean running a cluster anyone can guess into.
 const placeholderValue = "CHANGEME"
+
+// startupFlags are the flags validateStartupFlags checks before anything
+// is started.
+type startupFlags struct {
+	joinToken               string
+	dashboardAddr           string
+	dashboardPassword       string
+	dashboardInsecureNoAuth bool
+	dashboardTLSCert        string
+	dashboardTLSKey         string
+}
+
+// validateStartupFlags refuses configurations that would start an
+// unprotected cluster: no join token, a placeholder secret left from
+// apiserver.env, or a dashboard without a password (unless explicitly in
+// development mode).
+func validateStartupFlags(f startupFlags) error {
+	switch {
+	case f.joinToken == "":
+		return errors.New("-join-token is required")
+	case f.joinToken == placeholderValue:
+		return fmt.Errorf("-join-token is still the %q placeholder from apiserver.env — set a real secret", placeholderValue)
+	}
+	if f.dashboardAddr == "" {
+		return nil
+	}
+	switch {
+	case f.dashboardPassword == placeholderValue:
+		return fmt.Errorf("-dashboard-password is still the %q placeholder from apiserver.env — set a real password", placeholderValue)
+	case f.dashboardPassword == "" && !f.dashboardInsecureNoAuth:
+		return errors.New("-dashboard-password is required (or -dashboard-insecure-no-auth for local development, or -dashboard-addr= to disable the dashboard)")
+	case (f.dashboardTLSCert == "") != (f.dashboardTLSKey == ""):
+		return errors.New("-dashboard-tls-cert and -dashboard-tls-key must be set together")
+	}
+	return nil
+}
 
 type allowAllVerifier struct{}
 
@@ -90,21 +127,15 @@ func main() {
 	githubOAuthClientSecret := fs.String("github-oauth-client-secret", "", "GitHub OAuth App client secret; callback URL must be <dashboard-addr>/auth/github/callback")
 	fs.Parse(os.Args[1:])
 
-	if *joinToken == "" {
-		log.Fatal("apiserver: -join-token is required")
-	}
-	if *joinToken == placeholderValue {
-		log.Fatalf("apiserver: -join-token is still the %q placeholder from apiserver.env — set a real secret", placeholderValue)
-	}
-	if *dashboardAddr != "" {
-		switch {
-		case *dashboardPassword == placeholderValue:
-			log.Fatalf("apiserver: -dashboard-password is still the %q placeholder from apiserver.env — set a real password", placeholderValue)
-		case *dashboardPassword == "" && !*dashboardInsecureNoAuth:
-			log.Fatal("apiserver: -dashboard-password is required (or -dashboard-insecure-no-auth for local development, or -dashboard-addr= to disable the dashboard)")
-		case (*dashboardTLSCert == "") != (*dashboardTLSKey == ""):
-			log.Fatal("apiserver: -dashboard-tls-cert and -dashboard-tls-key must be set together")
-		}
+	if err := validateStartupFlags(startupFlags{
+		joinToken:               *joinToken,
+		dashboardAddr:           *dashboardAddr,
+		dashboardPassword:       *dashboardPassword,
+		dashboardInsecureNoAuth: *dashboardInsecureNoAuth,
+		dashboardTLSCert:        *dashboardTLSCert,
+		dashboardTLSKey:         *dashboardTLSKey,
+	}); err != nil {
+		log.Fatalf("apiserver: %v", err)
 	}
 	if !*bootstrap && *joinAddr == "" {
 		log.Fatal("apiserver: -join-api-addr is required unless -bootstrap is set")

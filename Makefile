@@ -4,7 +4,7 @@ VERSION ?= 0.1.0
 BINARIES := nimbusctl nimbus-apiserver nimbus-agent
 PROTO_MODULE := github.com/gh0st-nemesis/nimbuscore
 
-.PHONY: help build test test-race vet fmt fmt-check lint proto deb clean
+.PHONY: help build install test test-race vet fmt fmt-check lint proto deb clean
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -12,6 +12,12 @@ help: ## Show this help
 build: ## Build the three binaries into ./bin
 	@mkdir -p bin
 	@for b in $(BINARIES); do go build -ldflags "-X main.version=$(VERSION)" -o bin/$$b ./cmd/$$b || exit 1; done
+
+PREFIX ?= /usr/local/bin
+
+install: build ## Build and install the binaries into $(PREFIX) (default /usr/local/bin)
+	@mkdir -p $(PREFIX)
+	@for b in $(BINARIES); do install -m 0755 bin/$$b $(PREFIX)/$$b || exit 1; echo "  $(PREFIX)/$$b"; done
 
 test: ## Run the tests
 	go test ./...
