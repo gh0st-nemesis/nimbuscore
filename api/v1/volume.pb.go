@@ -76,8 +76,11 @@ func (VolumePhase) EnumDescriptor() ([]byte, []int) {
 type VolumeSpec struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	RequestedBytes int64                  `protobuf:"varint,1,opt,name=requested_bytes,json=requestedBytes,proto3" json:"requested_bytes,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Set for a volume on an NFS share instead of a node's disk: usable
+	// from every node, so by several replicas at once.
+	Nfs           *NFSVolumeSource `protobuf:"bytes,2,opt,name=nfs,proto3" json:"nfs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VolumeSpec) Reset() {
@@ -117,6 +120,76 @@ func (x *VolumeSpec) GetRequestedBytes() int64 {
 	return 0
 }
 
+func (x *VolumeSpec) GetNfs() *NFSVolumeSource {
+	if x != nil {
+		return x.Nfs
+	}
+	return nil
+}
+
+type NFSVolumeSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Host name or IP of the NFS server.
+	Server string `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
+	// Exported path, e.g. "/exports/app".
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// NFS version for mount -o vers= (empty: "4.1").
+	Version       string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NFSVolumeSource) Reset() {
+	*x = NFSVolumeSource{}
+	mi := &file_volume_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NFSVolumeSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NFSVolumeSource) ProtoMessage() {}
+
+func (x *NFSVolumeSource) ProtoReflect() protoreflect.Message {
+	mi := &file_volume_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NFSVolumeSource.ProtoReflect.Descriptor instead.
+func (*NFSVolumeSource) Descriptor() ([]byte, []int) {
+	return file_volume_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *NFSVolumeSource) GetServer() string {
+	if x != nil {
+		return x.Server
+	}
+	return ""
+}
+
+func (x *NFSVolumeSource) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *NFSVolumeSource) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
 type VolumeStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Phase         VolumePhase            `protobuf:"varint,1,opt,name=phase,proto3,enum=nimbuscore.v1.VolumePhase" json:"phase,omitempty"`
@@ -129,7 +202,7 @@ type VolumeStatus struct {
 
 func (x *VolumeStatus) Reset() {
 	*x = VolumeStatus{}
-	mi := &file_volume_proto_msgTypes[1]
+	mi := &file_volume_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -141,7 +214,7 @@ func (x *VolumeStatus) String() string {
 func (*VolumeStatus) ProtoMessage() {}
 
 func (x *VolumeStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[1]
+	mi := &file_volume_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -154,7 +227,7 @@ func (x *VolumeStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeStatus.ProtoReflect.Descriptor instead.
 func (*VolumeStatus) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{1}
+	return file_volume_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *VolumeStatus) GetPhase() VolumePhase {
@@ -196,7 +269,7 @@ type Volume struct {
 
 func (x *Volume) Reset() {
 	*x = Volume{}
-	mi := &file_volume_proto_msgTypes[2]
+	mi := &file_volume_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -208,7 +281,7 @@ func (x *Volume) String() string {
 func (*Volume) ProtoMessage() {}
 
 func (x *Volume) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[2]
+	mi := &file_volume_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -221,7 +294,7 @@ func (x *Volume) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Volume.ProtoReflect.Descriptor instead.
 func (*Volume) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{2}
+	return file_volume_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Volume) GetMetadata() *ObjectMeta {
@@ -246,17 +319,21 @@ func (x *Volume) GetStatus() *VolumeStatus {
 }
 
 type VolumeMount struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	VolumeName    string                 `protobuf:"bytes,1,opt,name=volume_name,json=volumeName,proto3" json:"volume_name,omitempty"`
-	MountPath     string                 `protobuf:"bytes,2,opt,name=mount_path,json=mountPath,proto3" json:"mount_path,omitempty"`
-	ReadOnly      bool                   `protobuf:"varint,3,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	VolumeName string                 `protobuf:"bytes,1,opt,name=volume_name,json=volumeName,proto3" json:"volume_name,omitempty"`
+	MountPath  string                 `protobuf:"bytes,2,opt,name=mount_path,json=mountPath,proto3" json:"mount_path,omitempty"`
+	ReadOnly   bool                   `protobuf:"varint,3,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Copied from the Volume by the deployment controller when it creates a
+	// pod, so the agent knows to mount the share rather than a local
+	// directory.
+	Nfs           *NFSVolumeSource `protobuf:"bytes,4,opt,name=nfs,proto3" json:"nfs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VolumeMount) Reset() {
 	*x = VolumeMount{}
-	mi := &file_volume_proto_msgTypes[3]
+	mi := &file_volume_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -268,7 +345,7 @@ func (x *VolumeMount) String() string {
 func (*VolumeMount) ProtoMessage() {}
 
 func (x *VolumeMount) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[3]
+	mi := &file_volume_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -281,7 +358,7 @@ func (x *VolumeMount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeMount.ProtoReflect.Descriptor instead.
 func (*VolumeMount) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{3}
+	return file_volume_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *VolumeMount) GetVolumeName() string {
@@ -305,6 +382,13 @@ func (x *VolumeMount) GetReadOnly() bool {
 	return false
 }
 
+func (x *VolumeMount) GetNfs() *NFSVolumeSource {
+	if x != nil {
+		return x.Nfs
+	}
+	return nil
+}
+
 type CreateVolumeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Volume        *Volume                `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
@@ -314,7 +398,7 @@ type CreateVolumeRequest struct {
 
 func (x *CreateVolumeRequest) Reset() {
 	*x = CreateVolumeRequest{}
-	mi := &file_volume_proto_msgTypes[4]
+	mi := &file_volume_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -326,7 +410,7 @@ func (x *CreateVolumeRequest) String() string {
 func (*CreateVolumeRequest) ProtoMessage() {}
 
 func (x *CreateVolumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[4]
+	mi := &file_volume_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -339,7 +423,7 @@ func (x *CreateVolumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateVolumeRequest.ProtoReflect.Descriptor instead.
 func (*CreateVolumeRequest) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{4}
+	return file_volume_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateVolumeRequest) GetVolume() *Volume {
@@ -359,7 +443,7 @@ type GetVolumeRequest struct {
 
 func (x *GetVolumeRequest) Reset() {
 	*x = GetVolumeRequest{}
-	mi := &file_volume_proto_msgTypes[5]
+	mi := &file_volume_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -371,7 +455,7 @@ func (x *GetVolumeRequest) String() string {
 func (*GetVolumeRequest) ProtoMessage() {}
 
 func (x *GetVolumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[5]
+	mi := &file_volume_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -384,7 +468,7 @@ func (x *GetVolumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVolumeRequest.ProtoReflect.Descriptor instead.
 func (*GetVolumeRequest) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{5}
+	return file_volume_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetVolumeRequest) GetNamespace() string {
@@ -410,7 +494,7 @@ type ListVolumesRequest struct {
 
 func (x *ListVolumesRequest) Reset() {
 	*x = ListVolumesRequest{}
-	mi := &file_volume_proto_msgTypes[6]
+	mi := &file_volume_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -422,7 +506,7 @@ func (x *ListVolumesRequest) String() string {
 func (*ListVolumesRequest) ProtoMessage() {}
 
 func (x *ListVolumesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[6]
+	mi := &file_volume_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -435,7 +519,7 @@ func (x *ListVolumesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVolumesRequest.ProtoReflect.Descriptor instead.
 func (*ListVolumesRequest) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{6}
+	return file_volume_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListVolumesRequest) GetNamespace() string {
@@ -454,7 +538,7 @@ type ListVolumesResponse struct {
 
 func (x *ListVolumesResponse) Reset() {
 	*x = ListVolumesResponse{}
-	mi := &file_volume_proto_msgTypes[7]
+	mi := &file_volume_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -466,7 +550,7 @@ func (x *ListVolumesResponse) String() string {
 func (*ListVolumesResponse) ProtoMessage() {}
 
 func (x *ListVolumesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[7]
+	mi := &file_volume_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -479,7 +563,7 @@ func (x *ListVolumesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVolumesResponse.ProtoReflect.Descriptor instead.
 func (*ListVolumesResponse) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{7}
+	return file_volume_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListVolumesResponse) GetItems() []*Volume {
@@ -499,7 +583,7 @@ type DeleteVolumeRequest struct {
 
 func (x *DeleteVolumeRequest) Reset() {
 	*x = DeleteVolumeRequest{}
-	mi := &file_volume_proto_msgTypes[8]
+	mi := &file_volume_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +595,7 @@ func (x *DeleteVolumeRequest) String() string {
 func (*DeleteVolumeRequest) ProtoMessage() {}
 
 func (x *DeleteVolumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[8]
+	mi := &file_volume_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +608,7 @@ func (x *DeleteVolumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteVolumeRequest.ProtoReflect.Descriptor instead.
 func (*DeleteVolumeRequest) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{8}
+	return file_volume_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeleteVolumeRequest) GetNamespace() string {
@@ -549,7 +633,7 @@ type DeleteVolumeResponse struct {
 
 func (x *DeleteVolumeResponse) Reset() {
 	*x = DeleteVolumeResponse{}
-	mi := &file_volume_proto_msgTypes[9]
+	mi := &file_volume_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -561,7 +645,7 @@ func (x *DeleteVolumeResponse) String() string {
 func (*DeleteVolumeResponse) ProtoMessage() {}
 
 func (x *DeleteVolumeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_volume_proto_msgTypes[9]
+	mi := &file_volume_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -574,17 +658,22 @@ func (x *DeleteVolumeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteVolumeResponse.ProtoReflect.Descriptor instead.
 func (*DeleteVolumeResponse) Descriptor() ([]byte, []int) {
-	return file_volume_proto_rawDescGZIP(), []int{9}
+	return file_volume_proto_rawDescGZIP(), []int{10}
 }
 
 var File_volume_proto protoreflect.FileDescriptor
 
 const file_volume_proto_rawDesc = "" +
 	"\n" +
-	"\fvolume.proto\x12\rnimbuscore.v1\x1a\fcommon.proto\"5\n" +
+	"\fvolume.proto\x12\rnimbuscore.v1\x1a\fcommon.proto\"g\n" +
 	"\n" +
 	"VolumeSpec\x12'\n" +
-	"\x0frequested_bytes\x18\x01 \x01(\x03R\x0erequestedBytes\"\x9e\x01\n" +
+	"\x0frequested_bytes\x18\x01 \x01(\x03R\x0erequestedBytes\x120\n" +
+	"\x03nfs\x18\x02 \x01(\v2\x1e.nimbuscore.v1.NFSVolumeSourceR\x03nfs\"W\n" +
+	"\x0fNFSVolumeSource\x12\x16\n" +
+	"\x06server\x18\x01 \x01(\tR\x06server\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\"\x9e\x01\n" +
 	"\fVolumeStatus\x120\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1a.nimbuscore.v1.VolumePhaseR\x05phase\x12%\n" +
 	"\x0ecapacity_bytes\x18\x02 \x01(\x03R\rcapacityBytes\x12\x18\n" +
@@ -593,13 +682,14 @@ const file_volume_proto_rawDesc = "" +
 	"\x06Volume\x125\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x19.nimbuscore.v1.ObjectMetaR\bmetadata\x12-\n" +
 	"\x04spec\x18\x02 \x01(\v2\x19.nimbuscore.v1.VolumeSpecR\x04spec\x123\n" +
-	"\x06status\x18\x03 \x01(\v2\x1b.nimbuscore.v1.VolumeStatusR\x06status\"j\n" +
+	"\x06status\x18\x03 \x01(\v2\x1b.nimbuscore.v1.VolumeStatusR\x06status\"\x9c\x01\n" +
 	"\vVolumeMount\x12\x1f\n" +
 	"\vvolume_name\x18\x01 \x01(\tR\n" +
 	"volumeName\x12\x1d\n" +
 	"\n" +
 	"mount_path\x18\x02 \x01(\tR\tmountPath\x12\x1b\n" +
-	"\tread_only\x18\x03 \x01(\bR\breadOnly\"D\n" +
+	"\tread_only\x18\x03 \x01(\bR\breadOnly\x120\n" +
+	"\x03nfs\x18\x04 \x01(\v2\x1e.nimbuscore.v1.NFSVolumeSourceR\x03nfs\"D\n" +
 	"\x13CreateVolumeRequest\x12-\n" +
 	"\x06volume\x18\x01 \x01(\v2\x15.nimbuscore.v1.VolumeR\x06volume\"D\n" +
 	"\x10GetVolumeRequest\x12\x1c\n" +
@@ -637,41 +727,44 @@ func file_volume_proto_rawDescGZIP() []byte {
 }
 
 var file_volume_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_volume_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_volume_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_volume_proto_goTypes = []any{
 	(VolumePhase)(0),             // 0: nimbuscore.v1.VolumePhase
 	(*VolumeSpec)(nil),           // 1: nimbuscore.v1.VolumeSpec
-	(*VolumeStatus)(nil),         // 2: nimbuscore.v1.VolumeStatus
-	(*Volume)(nil),               // 3: nimbuscore.v1.Volume
-	(*VolumeMount)(nil),          // 4: nimbuscore.v1.VolumeMount
-	(*CreateVolumeRequest)(nil),  // 5: nimbuscore.v1.CreateVolumeRequest
-	(*GetVolumeRequest)(nil),     // 6: nimbuscore.v1.GetVolumeRequest
-	(*ListVolumesRequest)(nil),   // 7: nimbuscore.v1.ListVolumesRequest
-	(*ListVolumesResponse)(nil),  // 8: nimbuscore.v1.ListVolumesResponse
-	(*DeleteVolumeRequest)(nil),  // 9: nimbuscore.v1.DeleteVolumeRequest
-	(*DeleteVolumeResponse)(nil), // 10: nimbuscore.v1.DeleteVolumeResponse
-	(*ObjectMeta)(nil),           // 11: nimbuscore.v1.ObjectMeta
+	(*NFSVolumeSource)(nil),      // 2: nimbuscore.v1.NFSVolumeSource
+	(*VolumeStatus)(nil),         // 3: nimbuscore.v1.VolumeStatus
+	(*Volume)(nil),               // 4: nimbuscore.v1.Volume
+	(*VolumeMount)(nil),          // 5: nimbuscore.v1.VolumeMount
+	(*CreateVolumeRequest)(nil),  // 6: nimbuscore.v1.CreateVolumeRequest
+	(*GetVolumeRequest)(nil),     // 7: nimbuscore.v1.GetVolumeRequest
+	(*ListVolumesRequest)(nil),   // 8: nimbuscore.v1.ListVolumesRequest
+	(*ListVolumesResponse)(nil),  // 9: nimbuscore.v1.ListVolumesResponse
+	(*DeleteVolumeRequest)(nil),  // 10: nimbuscore.v1.DeleteVolumeRequest
+	(*DeleteVolumeResponse)(nil), // 11: nimbuscore.v1.DeleteVolumeResponse
+	(*ObjectMeta)(nil),           // 12: nimbuscore.v1.ObjectMeta
 }
 var file_volume_proto_depIdxs = []int32{
-	0,  // 0: nimbuscore.v1.VolumeStatus.phase:type_name -> nimbuscore.v1.VolumePhase
-	11, // 1: nimbuscore.v1.Volume.metadata:type_name -> nimbuscore.v1.ObjectMeta
-	1,  // 2: nimbuscore.v1.Volume.spec:type_name -> nimbuscore.v1.VolumeSpec
-	2,  // 3: nimbuscore.v1.Volume.status:type_name -> nimbuscore.v1.VolumeStatus
-	3,  // 4: nimbuscore.v1.CreateVolumeRequest.volume:type_name -> nimbuscore.v1.Volume
-	3,  // 5: nimbuscore.v1.ListVolumesResponse.items:type_name -> nimbuscore.v1.Volume
-	5,  // 6: nimbuscore.v1.VolumeService.CreateVolume:input_type -> nimbuscore.v1.CreateVolumeRequest
-	6,  // 7: nimbuscore.v1.VolumeService.GetVolume:input_type -> nimbuscore.v1.GetVolumeRequest
-	7,  // 8: nimbuscore.v1.VolumeService.ListVolumes:input_type -> nimbuscore.v1.ListVolumesRequest
-	9,  // 9: nimbuscore.v1.VolumeService.DeleteVolume:input_type -> nimbuscore.v1.DeleteVolumeRequest
-	3,  // 10: nimbuscore.v1.VolumeService.CreateVolume:output_type -> nimbuscore.v1.Volume
-	3,  // 11: nimbuscore.v1.VolumeService.GetVolume:output_type -> nimbuscore.v1.Volume
-	8,  // 12: nimbuscore.v1.VolumeService.ListVolumes:output_type -> nimbuscore.v1.ListVolumesResponse
-	10, // 13: nimbuscore.v1.VolumeService.DeleteVolume:output_type -> nimbuscore.v1.DeleteVolumeResponse
-	10, // [10:14] is the sub-list for method output_type
-	6,  // [6:10] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	2,  // 0: nimbuscore.v1.VolumeSpec.nfs:type_name -> nimbuscore.v1.NFSVolumeSource
+	0,  // 1: nimbuscore.v1.VolumeStatus.phase:type_name -> nimbuscore.v1.VolumePhase
+	12, // 2: nimbuscore.v1.Volume.metadata:type_name -> nimbuscore.v1.ObjectMeta
+	1,  // 3: nimbuscore.v1.Volume.spec:type_name -> nimbuscore.v1.VolumeSpec
+	3,  // 4: nimbuscore.v1.Volume.status:type_name -> nimbuscore.v1.VolumeStatus
+	2,  // 5: nimbuscore.v1.VolumeMount.nfs:type_name -> nimbuscore.v1.NFSVolumeSource
+	4,  // 6: nimbuscore.v1.CreateVolumeRequest.volume:type_name -> nimbuscore.v1.Volume
+	4,  // 7: nimbuscore.v1.ListVolumesResponse.items:type_name -> nimbuscore.v1.Volume
+	6,  // 8: nimbuscore.v1.VolumeService.CreateVolume:input_type -> nimbuscore.v1.CreateVolumeRequest
+	7,  // 9: nimbuscore.v1.VolumeService.GetVolume:input_type -> nimbuscore.v1.GetVolumeRequest
+	8,  // 10: nimbuscore.v1.VolumeService.ListVolumes:input_type -> nimbuscore.v1.ListVolumesRequest
+	10, // 11: nimbuscore.v1.VolumeService.DeleteVolume:input_type -> nimbuscore.v1.DeleteVolumeRequest
+	4,  // 12: nimbuscore.v1.VolumeService.CreateVolume:output_type -> nimbuscore.v1.Volume
+	4,  // 13: nimbuscore.v1.VolumeService.GetVolume:output_type -> nimbuscore.v1.Volume
+	9,  // 14: nimbuscore.v1.VolumeService.ListVolumes:output_type -> nimbuscore.v1.ListVolumesResponse
+	11, // 15: nimbuscore.v1.VolumeService.DeleteVolume:output_type -> nimbuscore.v1.DeleteVolumeResponse
+	12, // [12:16] is the sub-list for method output_type
+	8,  // [8:12] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_volume_proto_init() }
@@ -686,7 +779,7 @@ func file_volume_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_volume_proto_rawDesc), len(file_volume_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

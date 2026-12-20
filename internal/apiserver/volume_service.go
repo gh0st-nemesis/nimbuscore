@@ -2,6 +2,9 @@ package apiserver
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -36,6 +39,19 @@ func (svc *volumeService) CreateVolume(ctx context.Context, req *v1.CreateVolume
 	meta := vol.GetMetadata()
 	if meta.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "volume.metadata.name is required")
+	}
+
+	if nfs := vol.GetSpec().GetNfs(); nfs != nil {
+		if err := ValidateNFSSource(nfs); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "volume.spec.nfs: %v", err)
+		}
+		// Nothing to provision: the share exists on its server, and every
+		// node mounts it when a pod needs it.
+		vol.Status = &v1.VolumeStatus{Phase: v1.VolumePhase_VOLUME_PHASE_BOUND, Message: "NFS share " + nfs.GetServer() + ":" + nfs.GetPath()}
+		if err := svc.volumes.Put(ctx, meta.GetNamespace(), meta.GetName(), vol); err != nil {
+			return nil, status.Errorf(codes.Internal, "create volume: %v", err)
+		}
+		return vol, nil
 	}
 
 	resp, err := svc.csi.CreateVolume(ctx, &csi.CreateVolumeRequest{
@@ -88,4 +104,29 @@ func (svc *volumeService) DeleteVolume(ctx context.Context, req *v1.DeleteVolume
 		return nil, status.Errorf(codes.Internal, "delete volume: %v", err)
 	}
 	return &v1.DeleteVolumeResponse{}, nil
+}
+
+var nfsVersions = map[string]bool{"": true, "3": true, "4": true, "4.0": true, "4.1": true, "4.2": true}
+
+// ValidateNFSSource rejects anything that could be read as an extra option
+// or a second argument once it reaches mount(8) on a node.
+func ValidateNFSSource(nfs *v1.NFSVolumeSource) error {
+	server, path := nfs.GetServer(), nfs.GetPath()
+	switch {
+	case server == "" || path == "":
+		return errors.New("server and path are required")
+	case strings.ContainsAny(server, " ,:/\t\n\x00") && !isBracketedIPv6(server):
+		return fmt.Errorf("invalid server %q", server)
+	case strings.HasPrefix(server, "-"):
+		return fmt.Errorf("invalid server %q", server)
+	case !strings.HasPrefix(path, "/") || strings.ContainsAny(path, ",\t\n\x00") || strings.Contains(path, ".."):
+		return fmt.Errorf("invalid path %q (absolute, no '..')", path)
+	case !nfsVersions[nfs.GetVersion()]:
+		return fmt.Errorf("unsupported NFS version %q", nfs.GetVersion())
+	}
+	return nil
+}
+
+func isBracketedIPv6(s string) bool {
+	return len(s) > 2 && s[0] == '[' && s[len(s)-1] == ']' && !strings.ContainsAny(s, " ,/\t\n\x00")
 }

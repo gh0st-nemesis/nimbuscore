@@ -79,7 +79,13 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 		return fmt.Errorf("list owned pods: %w", err)
 	}
 
-	mounts := d.GetSpec().GetTemplate().GetVolumes()
+	allMounts := d.GetSpec().GetTemplate().GetVolumes()
+	// Only node-local volumes pin a deployment to one node and one replica;
+	// NFS volumes are reachable from every node.
+	mounts, nfsSources, err := r.splitVolumes(ctx, d.GetMetadata().GetNamespace(), allMounts)
+	if err != nil {
+		return fmt.Errorf("resolve volumes: %w", err)
+	}
 
 	want := int(d.GetSpec().GetReplicas())
 	if len(mounts) > 0 && want > 1 {
@@ -118,6 +124,7 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 				continue
 			}
 			pod := r.newPod(d, i)
+			attachNFSSources(pod, nfsSources)
 			if claimedNode != "" {
 				pod.Spec.NodeName = claimedNode
 			}
@@ -147,7 +154,7 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 	}
 
 	if len(mounts) > 0 {
-		if err := r.claimVolumeNodes(ctx, d, owned); err != nil {
+		if err := r.claimVolumeNodes(ctx, d, mounts, owned); err != nil {
 			log.Printf("deployment-controller: %s/%s: claim volume node: %v", d.GetMetadata().GetNamespace(), d.GetMetadata().GetName(), err)
 		}
 	}
@@ -375,8 +382,7 @@ func (r *DeploymentReconciler) resolveVolumeNode(ctx context.Context, namespace 
 // back onto the Volume objects themselves (first pod to use a volume claims
 // it for that node, permanently), and records ownership so a volume can't be
 // silently shared between two different Deployments.
-func (r *DeploymentReconciler) claimVolumeNodes(ctx context.Context, d *v1.Deployment, owned []*v1.Pod) error {
-	mounts := d.GetSpec().GetTemplate().GetVolumes()
+func (r *DeploymentReconciler) claimVolumeNodes(ctx context.Context, d *v1.Deployment, mounts []*v1.VolumeMount, owned []*v1.Pod) error {
 	if len(mounts) == 0 {
 		return nil
 	}
@@ -418,6 +424,35 @@ func (r *DeploymentReconciler) claimVolumeNodes(ctx context.Context, d *v1.Deplo
 		log.Printf("deployment-controller: %s/%s: claimed volume %s onto node %s", namespace, d.GetMetadata().GetName(), m.GetVolumeName(), nodeName)
 	}
 	return nil
+}
+
+// splitVolumes separates a template's mounts into node-local ones and the
+// NFS sources of the others, by volume name. A mount whose Volume doesn't
+// exist (yet) counts as node-local, as before NFS volumes existed.
+func (r *DeploymentReconciler) splitVolumes(ctx context.Context, namespace string, mounts []*v1.VolumeMount) ([]*v1.VolumeMount, map[string]*v1.NFSVolumeSource, error) {
+	var local []*v1.VolumeMount
+	nfs := map[string]*v1.NFSVolumeSource{}
+	for _, m := range mounts {
+		vol, err := r.volumes.Get(ctx, namespace, m.GetVolumeName())
+		switch {
+		case err == nil && vol.GetSpec().GetNfs() != nil:
+			nfs[m.GetVolumeName()] = vol.GetSpec().GetNfs()
+		case err == nil || errors.Is(err, store.ErrNotFound):
+			local = append(local, m)
+		default:
+			return nil, nil, err
+		}
+	}
+	return local, nfs, nil
+}
+
+// attachNFSSources tells the agent which mounts are NFS shares.
+func attachNFSSources(pod *v1.Pod, sources map[string]*v1.NFSVolumeSource) {
+	for _, m := range pod.GetSpec().GetVolumes() {
+		if src, ok := sources[m.GetVolumeName()]; ok {
+			m.Nfs = proto.Clone(src).(*v1.NFSVolumeSource)
+		}
+	}
 }
 
 func (r *DeploymentReconciler) newPod(d *v1.Deployment, index int) *v1.Pod {

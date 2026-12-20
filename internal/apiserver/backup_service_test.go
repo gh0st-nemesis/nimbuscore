@@ -108,3 +108,30 @@ func TestBackupEntriesAreSorted(t *testing.T) {
 		t.Errorf("entries not sorted: %v", got)
 	}
 }
+
+func TestValidateNFSSource(t *testing.T) {
+	ok := []*v1.NFSVolumeSource{
+		{Server: "nas.lan", Path: "/exports/app"},
+		{Server: "10.0.0.5", Path: "/x", Version: "3"},
+		{Server: "[fd00::5]", Path: "/x"},
+	}
+	for _, s := range ok {
+		if err := apiserver.ValidateNFSSource(s); err != nil {
+			t.Errorf("%v rejected: %v", s, err)
+		}
+	}
+	bad := []*v1.NFSVolumeSource{
+		{Server: "", Path: "/x"},
+		{Server: "nas", Path: "relative"},
+		{Server: "nas", Path: "/x/../etc"},
+		{Server: "nas,vers=3", Path: "/x"},
+		{Server: "-oexec", Path: "/x"},
+		{Server: "nas", Path: "/x,sec=none"},
+		{Server: "nas", Path: "/x", Version: "9"},
+	}
+	for _, s := range bad {
+		if err := apiserver.ValidateNFSSource(s); err == nil {
+			t.Errorf("%v accepted", s)
+		}
+	}
+}

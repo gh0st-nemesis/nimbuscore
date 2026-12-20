@@ -309,6 +309,10 @@ func (cfg Config) handleFiles(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "volume not found: "+err.Error(), http.StatusNotFound)
 		return
 	}
+	if nfs := vol.GetSpec().GetNfs(); nfs != nil {
+		http.Error(w, "this volume is the NFS share "+nfs.GetServer()+":"+nfs.GetPath()+": edit its files on the NFS server", http.StatusNotImplemented)
+		return
+	}
 	nodeName := vol.GetStatus().GetNodeName()
 	if nodeName == "" {
 		http.Error(w, "volume is not yet claimed by any node", http.StatusNotFound)
@@ -574,6 +578,19 @@ func (cfg Config) handleCreateDeployment(w http.ResponseWriter, r *http.Request)
 	json.NewEncoder(w).Encode(envelope) //nolint:errcheck
 }
 
+// hasNodeLocalVolume reports whether d mounts a volume that lives on one
+// node's disk (anything but an NFS volume, including one that can't be
+// read: refusing more replicas is the safe answer).
+func (cfg Config) hasNodeLocalVolume(ctx context.Context, d *v1.Deployment) bool {
+	for _, m := range d.GetSpec().GetTemplate().GetVolumes() {
+		vol, err := cfg.Volumes.GetVolume(ctx, &v1.GetVolumeRequest{Namespace: d.GetMetadata().GetNamespace(), Name: m.GetVolumeName()})
+		if err != nil || vol.GetSpec().GetNfs() == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (cfg Config) restartOwnedPods(ctx context.Context, namespace, name string) {
 	pods, err := cfg.Pods.List(ctx, namespace)
 	if err != nil {
@@ -634,8 +651,8 @@ func (cfg Config) handleScaleDeployment(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if len(current.GetSpec().GetTemplate().GetVolumes()) > 0 && req.Replicas > 1 {
-		http.Error(w, "deployments with persistent storage must have replicas <= 1", http.StatusBadRequest)
+	if req.Replicas > 1 && cfg.hasNodeLocalVolume(r.Context(), current) {
+		http.Error(w, "deployments with node-local persistent storage must have replicas <= 1 (use an NFS volume to share data between replicas)", http.StatusBadRequest)
 		return
 	}
 	current.Spec.Replicas = req.Replicas

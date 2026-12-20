@@ -40,6 +40,7 @@ type processRuntime struct {
 	buildkitAddr   string
 	volumesDir     string
 	missingStreaks map[string]int
+	nfs            *nfsMounter
 }
 
 func newProcessRuntime() *processRuntime {
@@ -47,6 +48,7 @@ func newProcessRuntime() *processRuntime {
 		procs:          make(map[string]*trackedProcess),
 		exited:         make(chan exitEvent, 32),
 		missingStreaks: make(map[string]int),
+		nfs:            newNFSMounter(),
 	}
 }
 
@@ -189,6 +191,11 @@ func ensureTagOrDigest(ref string) string {
 // volume's data actually lives — the apiserver-side Volume object is just
 // metadata plus, once claimed, a record of which node this directory is on.
 func (r *processRuntime) ensureVolumeDir(namespace, volumeName string) (string, error) {
+	// Both come from the pod spec: without this, a volume named
+	// "../../etc" would bind-mount the node's /etc into the container.
+	if !validPathElement(namespace) || !validPathElement(volumeName) {
+		return "", fmt.Errorf("agent: invalid volume %q in namespace %q", volumeName, namespace)
+	}
 	dir := filepath.Join(r.volumesDir, namespace, volumeName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("agent: create volume dir %s: %w", dir, err)
@@ -198,6 +205,15 @@ func (r *processRuntime) ensureVolumeDir(namespace, volumeName string) (string, 
 		return "", fmt.Errorf("agent: resolve volume dir %s: %w", dir, err)
 	}
 	return abs, nil
+}
+
+// volumeSource is the node directory to bind-mount for m: the NFS share's
+// mount point, or the local volume directory.
+func (r *processRuntime) volumeSource(namespace string, m *v1.VolumeMount) (string, error) {
+	if src := m.GetNfs(); src != nil {
+		return r.nfs.ensure(r.volumesDir, src)
+	}
+	return r.ensureVolumeDir(namespace, m.GetVolumeName())
 }
 
 func (r *processRuntime) startContainerd(pod *v1.Pod) error {
@@ -253,7 +269,7 @@ func (r *processRuntime) startContainerd(pod *v1.Pod) error {
 	var mounts []specs.Mount
 	if r.volumesDir != "" {
 		for _, m := range pod.GetSpec().GetVolumes() {
-			volDir, err := r.ensureVolumeDir(pod.GetMetadata().GetNamespace(), m.GetVolumeName())
+			volDir, err := r.volumeSource(pod.GetMetadata().GetNamespace(), m)
 			if err != nil {
 				return err
 			}

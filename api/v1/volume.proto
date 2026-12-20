@@ -15,6 +15,18 @@ enum VolumePhase {
 
 message VolumeSpec {
   int64 requested_bytes = 1;
+  // Set for a volume on an NFS share instead of a node's disk: usable
+  // from every node, so by several replicas at once.
+  NFSVolumeSource nfs = 2;
+}
+
+message NFSVolumeSource {
+  // Host name or IP of the NFS server.
+  string server = 1;
+  // Exported path, e.g. "/exports/app".
+  string path = 2;
+  // NFS version for mount -o vers= (empty: "4.1").
+  string version = 3;
 }
 
 message VolumeStatus {
@@ -34,6 +46,10 @@ message VolumeMount {
   string volume_name = 1;
   string mount_path = 2;
   bool read_only = 3;
+  // Copied from the Volume by the deployment controller when it creates a
+  // pod, so the agent knows to mount the share rather than a local
+  // directory.
+  NFSVolumeSource nfs = 4;
 }
 
 service VolumeService {

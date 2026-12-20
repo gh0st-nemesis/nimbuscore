@@ -112,6 +112,17 @@ cocher dans le formulaire de déploiement du dashboard avec un chemin de montage
 (le volume vit sur un seul nœud). Le contenu est éditable directement depuis l'onglet **Files** du
 dashboard (lecture/écriture/suppression de fichiers), sans redéployer le conteneur.
 
+Pour partager des données entre plusieurs réplicas (ou nœuds), utiliser un volume NFS, à créer
+avec `nimbusctl apply` puis à monter comme les autres :
+
+```json
+{"kind":"Volume","metadata":{"name":"shared","namespace":"default"},
+ "spec":{"nfs":{"server":"nas.lan","path":"/exports/app"}}}
+```
+
+Les workers ont alors besoin d'un client NFS (`apt install nfs-common`). Un volume NFS n'est pas
+limité à un réplica, mais ses fichiers s'éditent sur le serveur NFS, pas dans l'onglet Files.
+
 > Éditer un déploiement existant (image, commande, variables d'env, repo Git...) depuis le panneau
 > du dashboard préserve automatiquement son stockage persistant s'il en a un — le formulaire
 > d'édition n'a pas de case à cocher dédiée, donc omettre ce champ ne doit jamais être compris comme
@@ -229,7 +240,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | Admission (sécurité, quotas, politiques CEL, signature d'image) | ✅ (cosign par clé ; pas de keyless Fulcio/Rekor) |
 | Pods containerd, Deployments, Services NodePort, self-healing | ✅ |
 | Build depuis Git (Dockerfile ou détection Node/statique), OAuth GitHub | ✅ |
-| Volumes persistants (driver CSI hostpath) | ✅ (un seul nœud par volume) |
+| Volumes persistants : disque local (CSI hostpath) ou partage NFS | ✅ (local : un réplica ; NFS : plusieurs, sur tous les nœuds) |
 | Secrets chiffrés au repos, rotation de clé | ✅ |
 | Autoscaling horizontal et vertical (mémoire) | ✅ (pas d'autoscaling des nœuds : il faudrait piloter un fournisseur de machines) |
 | Observabilité OpenTelemetry | ✅ |

@@ -30,7 +30,7 @@ func newApplyCmd() *cobra.Command {
 				return fmt.Errorf("parse %s: %w", file, err)
 			}
 			if envelope.Kind == "" {
-				return fmt.Errorf(`%s: missing required "kind" field (Pod, Deployment, Node, Service)`, file)
+				return fmt.Errorf(`%s: missing required "kind" field (Pod, Deployment, Node, Service, Volume)`, file)
 			}
 
 			ctx := context.Background()
@@ -87,8 +87,19 @@ func newApplyCmd() *cobra.Command {
 				}
 				fmt.Printf("service/%s applied\n", applied.GetMetadata().GetName())
 
+			case "Volume":
+				v := &v1.Volume{}
+				if err := unmarshal.Unmarshal(raw, v); err != nil {
+					return fmt.Errorf("parse Volume manifest: %w", err)
+				}
+				applied, err := v1.NewVolumeServiceClient(conn).CreateVolume(ctx, &v1.CreateVolumeRequest{Volume: v})
+				if err != nil {
+					return err
+				}
+				fmt.Printf("volume/%s applied\n", applied.GetMetadata().GetName())
+
 			default:
-				return fmt.Errorf("unsupported kind %q (supported: Pod, Deployment, Node, Service)", envelope.Kind)
+				return fmt.Errorf("unsupported kind %q (supported: Pod, Deployment, Node, Service, Volume)", envelope.Kind)
 			}
 			return nil
 		},
