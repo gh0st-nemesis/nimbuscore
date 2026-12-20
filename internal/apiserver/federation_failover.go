@@ -216,3 +216,38 @@ func (svc *federationService) enforceMember(ctx context.Context, cluster string,
 	_, err = client.CreateDeployment(ctx, &v1.CreateDeploymentRequest{Deployment: copyD})
 	return err
 }
+
+// Members lists the member clusters (never their join tokens), for the
+// dashboard.
+func (r *FederationReconciler) Members(ctx context.Context) ([]*v1.RemoteCluster, error) {
+	resp, err := r.svc.ListClusters(ctx, &v1.ListClustersRequest{})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetItems(), nil
+}
+
+// Plans lists the federated deployments with each member's last known
+// state, without contacting the members.
+func (r *FederationReconciler) Plans(ctx context.Context) ([]*v1.FederatedDeployment, error) {
+	plans, err := r.svc.plans.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range plans {
+		redactPlanCloneTokens(p)
+	}
+	sort.Slice(plans, func(i, j int) bool {
+		a, b := plans[i].GetDeployment().GetMetadata(), plans[j].GetDeployment().GetMetadata()
+		return a.GetNamespace()+"/"+a.GetName() < b.GetNamespace()+"/"+b.GetName()
+	})
+	return plans, nil
+}
+
+func redactPlanCloneTokens(p *v1.FederatedDeployment) {
+	for _, c := range p.GetDeployment().GetSpec().GetTemplate().GetContainers() {
+		if c.GetBuildSource() != nil {
+			c.BuildSource.CloneToken = ""
+		}
+	}
+}

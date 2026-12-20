@@ -329,6 +329,7 @@ func main() {
 			SessionSecret:      sessionSecret,
 			SecureCookies:      dashboardTLS,
 			SessionRevoker:     raftStore,
+			Federation:         federationReconciler,
 		})
 		if err != nil {
 			log.Fatalf("apiserver: dashboard: %v", err)

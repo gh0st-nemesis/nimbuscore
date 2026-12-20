@@ -1483,3 +1483,8 @@ body.login-page {
   padding: 0.65rem 1.1rem;
   font-size: 0.9rem;
 }
+
+.muted-text { color: var(--muted); font-size: 12px; }
+#federation-members-table { margin-bottom: 16px; }
+.panel.span-all { grid-column: 1 / -1; }
+.card .value.small { font-size: 15px; line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }

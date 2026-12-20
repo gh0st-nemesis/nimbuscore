@@ -55,6 +55,8 @@ type Config struct {
 	// SecureCookies marks the session cookie Secure; set it when the
 	// dashboard is served over HTTPS.
 	SecureCookies bool
+	// Federation, when set, feeds the dashboard's federation panel.
+	Federation FederationView
 	// SessionRevoker records signed-out sessions; nil keeps them in
 	// memory (lost on restart, not shared between replicas).
 	SessionRevoker SessionRevoker
@@ -89,6 +91,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	appMux.HandleFunc("/api/logs", cfg.handleLogs)
 	appMux.HandleFunc("/api/namespaces", cfg.handleNamespaces)
 	appMux.HandleFunc("/api/files", cfg.handleFiles)
+	appMux.HandleFunc("/api/federation", cfg.handleFederation)
 	appMux.HandleFunc("/auth/github/login", cfg.github.handleLogin)
 	appMux.HandleFunc("/api/github/repos", cfg.github.handleRepos)
 	appMux.HandleFunc("/api/github/token", cfg.github.handleDisconnect)
@@ -790,6 +793,10 @@ type cicdDeployment struct {
 	Replicas      int32  `json:"replicas"`
 	ReadyReplicas int32  `json:"readyReplicas"`
 	Source        string `json:"source"`
+	// Rollout state from the deployment controller.
+	RolloutMessage string `json:"rolloutMessage"`
+	RollbackCount  int32  `json:"rollbackCount"`
+	Rolling        bool   `json:"rolling"`
 }
 
 type cicdGitOps struct {
@@ -805,6 +812,82 @@ type cicdGitOps struct {
 type cicdResponse struct {
 	GitOps      cicdGitOps       `json:"gitops"`
 	Deployments []cicdDeployment `json:"deployments"`
+}
+
+// FederationView is what the dashboard shows of the federation: the member
+// clusters and the federated deployments with each member's state, as last
+// checked by the federation reconciler (no call to the members).
+type FederationView interface {
+	Members(ctx context.Context) ([]*v1.RemoteCluster, error)
+	Plans(ctx context.Context) ([]*v1.FederatedDeployment, error)
+}
+
+type federationMember struct {
+	Name    string `json:"name"`
+	APIAddr string `json:"apiAddr"`
+}
+
+type federationPlanCluster struct {
+	Cluster   string `json:"cluster"`
+	Reachable bool   `json:"reachable"`
+	Replicas  int32  `json:"replicas"`
+}
+
+type federationPlan struct {
+	Namespace string                  `json:"namespace"`
+	Name      string                  `json:"name"`
+	Failover  bool                    `json:"failover"`
+	Message   string                  `json:"message"`
+	Clusters  []federationPlanCluster `json:"clusters"`
+}
+
+type federationResponse struct {
+	Configured bool               `json:"configured"`
+	Members    []federationMember `json:"members"`
+	Plans      []federationPlan   `json:"plans"`
+}
+
+func (cfg Config) handleFederation(w http.ResponseWriter, r *http.Request) {
+	out := federationResponse{Members: []federationMember{}, Plans: []federationPlan{}}
+	if cfg.Federation != nil {
+		out.Configured = true
+		members, err := cfg.Federation.Members(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for _, m := range members {
+			out.Members = append(out.Members, federationMember{Name: m.GetName(), APIAddr: m.GetApiAddr()})
+		}
+		plans, err := cfg.Federation.Plans(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for _, p := range plans {
+			fp := federationPlan{
+				Namespace: p.GetDeployment().GetMetadata().GetNamespace(),
+				Name:      p.GetDeployment().GetMetadata().GetName(),
+				Failover:  p.GetFailover(),
+				Message:   p.GetMessage(),
+				Clusters:  []federationPlanCluster{},
+			}
+			states := map[string]*v1.FederatedClusterState{}
+			for _, c := range p.GetClusters() {
+				states[c.GetCluster()] = c
+			}
+			for _, pl := range p.GetPlacements() {
+				c := federationPlanCluster{Cluster: pl.GetCluster(), Reachable: true, Replicas: pl.GetReplicas()}
+				if st, ok := states[pl.GetCluster()]; ok {
+					c.Reachable, c.Replicas = st.GetReachable(), st.GetReplicas()
+				}
+				fp.Clusters = append(fp.Clusters, c)
+			}
+			out.Plans = append(out.Plans, fp)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out) //nolint:errcheck
 }
 
 func (cfg Config) handleCICD(w http.ResponseWriter, r *http.Request) {
@@ -841,12 +924,15 @@ func (cfg Config) handleCICD(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Deployments = append(out.Deployments, cicdDeployment{
-			Namespace:     d.GetMetadata().GetNamespace(),
-			Name:          d.GetMetadata().GetName(),
-			Image:         image,
-			Replicas:      d.GetSpec().GetReplicas(),
-			ReadyReplicas: d.GetStatus().GetReadyReplicas(),
-			Source:        source,
+			Namespace:      d.GetMetadata().GetNamespace(),
+			Name:           d.GetMetadata().GetName(),
+			Image:          image,
+			Replicas:       d.GetSpec().GetReplicas(),
+			ReadyReplicas:  d.GetStatus().GetReadyReplicas(),
+			Source:         source,
+			RolloutMessage: d.GetStatus().GetMessage(),
+			RollbackCount:  d.GetStatus().GetRollbackCount(),
+			Rolling:        d.GetStatus().GetRolloutStartedUnix() > 0,
 		})
 	}
 

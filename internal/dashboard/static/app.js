@@ -284,7 +284,7 @@ async function refreshPods() {
   const data = await fetchJSON("/api/pods");
   const items = data.items || [];
   document.getElementById("pods-count").textContent = items.length;
-  setRows("pods-table", items, 6, (p) => {
+  setRows("pods-table", items, 9, (p) => {
     const tr = document.createElement("tr");
     const status = p.status || {};
     const spec = p.spec || {};
@@ -298,8 +298,20 @@ async function refreshPods() {
     if (status.message) phaseBadge.title = status.message;
     phaseTd.appendChild(phaseBadge);
     tr.appendChild(phaseTd);
+    const readyTd = document.createElement("td");
+    if (phase === "POD_PHASE_RUNNING") {
+      const probe = (spec.containers || [])[0]?.readinessProbe;
+      const readyBadge = badge(status.ready ? "ready" : "not ready", status.ready ? "ok" : "bad");
+      if (!status.ready && probe) readyBadge.title = "Readiness probe failing" + (probe.httpPath ? " (GET " + probe.httpPath + ")" : "");
+      readyTd.appendChild(readyBadge);
+    } else {
+      readyTd.textContent = "—";
+    }
+    tr.appendChild(readyTd);
     tr.appendChild(el("td", null, spec.nodeName || "—"));
     tr.appendChild(el("td", null, String(status.restartCount || 0)));
+    tr.appendChild(el("td", null, fmtMillis(Number(status.cpuMillicores || 0))));
+    tr.appendChild(el("td", null, fmtBytes(status.memoryUsageBytes)));
     const actionsTd = document.createElement("td");
     actionsTd.className = "row-actions";
     const logsBtn = el("button", "btn-ghost btn-small", "Logs");
@@ -411,7 +423,7 @@ async function refreshDeployments() {
   const data = await fetchJSON("/api/deployments");
   const items = (data.items || []).filter((d) => (d.metadata?.namespace || "default") === currentNamespace);
   document.getElementById("deployments-count").textContent = items.length;
-  setRows("deployments-table", items, 6, (d) => {
+  setRows("deployments-table", items, 7, (d) => {
     const tr = document.createElement("tr");
     const spec = d.spec || {};
     const status = d.status || {};
@@ -427,6 +439,9 @@ async function refreshDeployments() {
     tr.appendChild(el("td", null, image));
     tr.appendChild(el("td", null, String(replicas)));
     tr.appendChild(el("td", null, String(status.readyReplicas || 0)));
+    const rolloutTd = document.createElement("td");
+    rolloutTd.appendChild(rolloutBadge(status));
+    tr.appendChild(rolloutTd);
 
     const actionsTd = document.createElement("td");
     actionsTd.className = "row-actions";
@@ -497,10 +512,39 @@ function setPanelTab(tabName) {
   if (tabName === "settings") refreshGithubPickerPanel();
 }
 
-function panelOverviewCard(label, value) {
+// rolloutBadge summarises the deployment controller's rollout state.
+function rolloutBadge(status) {
+  const message = status.message || "";
+  let kind = "muted";
+  let text = message || "—";
+  if (Number(status.rolloutStartedUnix || 0) > 0) {
+    kind = "muted";
+    text = "rolling out";
+  } else if (message.startsWith("rolled back")) {
+    kind = "bad";
+    text = "rolled back";
+  } else if (message.startsWith("rollout failed")) {
+    kind = "bad";
+    text = "failed";
+  } else if (message === "rollout complete") {
+    kind = "ok";
+    text = "up to date";
+  }
+  const b = badge(text, kind);
+  if (message) b.title = message;
+  return b;
+}
+
+function probeSummary(probe) {
+  if (!probe) return "none";
+  const target = probe.httpPath ? "GET :" + probe.port + probe.httpPath : "TCP :" + probe.port;
+  return target + " every " + (probe.periodSeconds || 10) + "s";
+}
+
+function panelOverviewCard(label, value, small) {
   const card = el("div", "card");
   card.appendChild(el("div", "label", label));
-  card.appendChild(el("div", "value", String(value)));
+  card.appendChild(el("div", small ? "value small" : "value", String(value)));
   return card;
 }
 
@@ -529,7 +573,20 @@ function openDeploymentPanel(d) {
   cards.appendChild(panelOverviewCard("Replicas", replicas));
   cards.appendChild(panelOverviewCard("Ready", status.readyReplicas || 0));
   cards.appendChild(panelOverviewCard("Source", container.buildSource ? "Git repo" : "Image"));
-  cards.appendChild(panelOverviewCard("Image", container.image || (container.buildSource?.repoUrl ?? "—")));
+  cards.appendChild(panelOverviewCard("Image", container.image || (container.buildSource?.repoUrl ?? "—"), true));
+  const rolloutCard = panelOverviewCard("Rollout", "");
+  rolloutCard.querySelector(".value").replaceChildren(rolloutBadge(status));
+  cards.appendChild(rolloutCard);
+  if (status.rollbackCount) cards.appendChild(panelOverviewCard("Automatic rollbacks", status.rollbackCount));
+  cards.appendChild(panelOverviewCard("Readiness check", probeSummary(container.readinessProbe), true));
+  cards.appendChild(panelOverviewCard("Liveness check", probeSummary(container.livenessProbe), true));
+  const requests = container.resources?.requests || {};
+  cards.appendChild(panelOverviewCard("Requested (memory / CPU)", fmtBytes(requests.memoryBytes) + " / " + fmtMillis(Number(requests.cpuMillis || 0)), true));
+  const vpaMode = spec.verticalAutoscaling?.mode || "";
+  if (vpaMode && vpaMode !== "VERTICAL_AUTOSCALING_MODE_OFF" && (status.recommendedMemoryBytes || status.recommendedCpuMillis)) {
+    const label = vpaMode.endsWith("AUTO") ? "Autoscaled to" : "Recommended";
+    cards.appendChild(panelOverviewCard(label + " (memory / CPU)", fmtBytes(status.recommendedMemoryBytes) + " / " + fmtMillis(Number(status.recommendedCpuMillis || 0)), true));
+  }
 
   const toggleBtn = document.getElementById("panel-toggle-btn");
   toggleBtn.textContent = replicas > 0 ? "Stop" : "Start";
@@ -1110,7 +1167,7 @@ async function refreshCICD() {
   const data = await fetchJSON("/api/cicd");
   renderGitOpsPanel(data.gitops || {});
 
-  setRows("cicd-table", data.deployments || [], 5, (d) => {
+  setRows("cicd-table", data.deployments || [], 6, (d) => {
     const tr = document.createElement("tr");
     tr.appendChild(el("td", null, d.namespace || ""));
     tr.appendChild(el("td", null, d.name || ""));
@@ -1119,6 +1176,44 @@ async function refreshCICD() {
     sourceTd.appendChild(badge(d.source, d.source === "gitops" ? "gitops" : "manual"));
     tr.appendChild(sourceTd);
     tr.appendChild(el("td", null, `${d.readyReplicas || 0} / ${d.replicas || 0}`));
+    const rolloutTd = document.createElement("td");
+    rolloutTd.appendChild(rolloutBadge({ message: d.rolloutMessage, rolloutStartedUnix: d.rolling ? 1 : 0 }));
+    if (d.rollbackCount) rolloutTd.appendChild(el("span", "muted-text", " " + d.rollbackCount + " rollback(s)"));
+    tr.appendChild(rolloutTd);
+    return tr;
+  });
+
+  await refreshFederation();
+}
+
+async function refreshFederation() {
+  const data = await fetchJSON("/api/federation");
+  const members = data.members || [];
+  const plans = data.plans || [];
+  document.getElementById("federation-count").textContent = members.length;
+  document.getElementById("federation-empty").classList.toggle("hidden", members.length > 0);
+  document.getElementById("federation-members-table").classList.toggle("hidden", members.length === 0);
+  document.getElementById("federation-plans-table").classList.toggle("hidden", plans.length === 0);
+  setRows("federation-members-table", members, 2, (m) => {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", null, m.name));
+    tr.appendChild(el("td", null, m.apiAddr));
+    return tr;
+  });
+  setRows("federation-plans-table", plans, 5, (p) => {
+    const tr = document.createElement("tr");
+    tr.appendChild(el("td", null, p.namespace));
+    tr.appendChild(el("td", null, p.name));
+    tr.appendChild(el("td", null, p.failover ? "yes" : "no"));
+    const placementTd = document.createElement("td");
+    for (const c of p.clusters || []) {
+      const b = badge(c.cluster + " × " + c.replicas, c.reachable ? "ok" : "bad");
+      if (!c.reachable) b.title = "Unreachable";
+      placementTd.appendChild(b);
+      placementTd.appendChild(document.createTextNode(" "));
+    }
+    tr.appendChild(placementTd);
+    tr.appendChild(el("td", null, p.message || "—"));
     return tr;
   });
 }
