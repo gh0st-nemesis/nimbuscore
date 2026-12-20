@@ -3,6 +3,7 @@ syntax = "proto3";
 package nimbuscore.v1;
 
 import "pod.proto";
+import "deployment.proto";
 
 option go_package = "github.com/gh0st-nemesis/nimbuscore/api/v1;v1";
 
@@ -16,6 +17,54 @@ service FederationService {
   rpc UnregisterCluster(UnregisterClusterRequest) returns (UnregisterClusterResponse);
   rpc ListClusters(ListClustersRequest) returns (ListClustersResponse);
   rpc ListFederatedPods(ListFederatedPodsRequest) returns (ListFederatedPodsResponse);
+  // Creates or updates one Deployment on several member clusters, with a
+  // replica count per cluster (0 removes it from that cluster).
+  rpc ApplyFederatedDeployment(ApplyFederatedDeploymentRequest) returns (ApplyFederatedDeploymentResponse);
+  rpc ListFederatedDeployments(ListFederatedDeploymentsRequest) returns (ListFederatedDeploymentsResponse);
+}
+
+// FederationMembership is how a member cluster is stored (encrypted at
+// rest with the rest of the store); its join token never leaves the
+// apiserver.
+message FederationMembership {
+  string name = 1;
+  string api_addr = 2;
+  string join_token = 3;
+  int64 registered_unix = 4;
+}
+
+message FederatedPlacement {
+  string cluster = 1;
+  int32 replicas = 2;
+}
+
+message ApplyFederatedDeploymentRequest {
+  Deployment deployment = 1;
+  repeated FederatedPlacement placements = 2;
+}
+
+message FederatedApplyResult {
+  string cluster = 1;
+  int32 replicas = 2;
+  string error = 3;
+}
+
+message ApplyFederatedDeploymentResponse {
+  repeated FederatedApplyResult results = 1;
+}
+
+message ListFederatedDeploymentsRequest {
+  string namespace = 1;
+}
+
+message FederatedDeployments {
+  string cluster = 1;
+  repeated Deployment items = 2;
+  string error = 3;
+}
+
+message ListFederatedDeploymentsResponse {
+  repeated FederatedDeployments results = 1;
 }
 
 message RegisterClusterRequest {

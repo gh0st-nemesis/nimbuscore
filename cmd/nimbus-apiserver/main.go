@@ -31,7 +31,6 @@ import (
 	"github.com/gh0st-nemesis/nimbuscore/internal/cosign"
 	"github.com/gh0st-nemesis/nimbuscore/internal/csi/hostpath"
 	"github.com/gh0st-nemesis/nimbuscore/internal/dashboard"
-	"github.com/gh0st-nemesis/nimbuscore/internal/federation"
 	"github.com/gh0st-nemesis/nimbuscore/internal/finops"
 	"github.com/gh0st-nemesis/nimbuscore/internal/gitops"
 	"github.com/gh0st-nemesis/nimbuscore/internal/identity"
@@ -265,7 +264,7 @@ func main() {
 	secretSvc := apiserver.NewSecretService(raftStore)
 	v1.RegisterSecretServiceServer(srv.GRPCServer(), secretSvc)
 	v1.RegisterBackupServiceServer(srv.GRPCServer(), apiserver.NewBackupService(raftStore))
-	v1.RegisterFederationServiceServer(srv.GRPCServer(), apiserver.NewFederationService(federation.NewRegistry()))
+	v1.RegisterFederationServiceServer(srv.GRPCServer(), apiserver.NewFederationService(raftStore))
 	v1.RegisterFinOpsServiceServer(srv.GRPCServer(), apiserver.NewFinOpsService(pods, finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour}))
 	if imageSigningPub != nil {
 		v1.RegisterImageRegistryServiceServer(srv.GRPCServer(), apiserver.NewImageRegistryService(raftStore, imageSigningPub))

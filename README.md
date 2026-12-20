@@ -210,6 +210,21 @@ un pod qui échoue 3 fois de suite est écarté 15 s. Il faut donc que les ports
 ouverts entre workers. Une fois établie, une connexion est un simple tuyau : pas de nouvelle
 tentative au niveau des requêtes, ni de mTLS entre applications.
 
+## Fédération de clusters
+
+Un control plane peut piloter d'autres clusters NimbusCore :
+
+```bash
+nimbusctl cluster add paris --api-addr=10.1.0.5:7443 --member-join-token=<token du cluster paris>
+nimbusctl federate apply -f web.json --placement paris=3,berlin=1   # 0 retire le déploiement d'un cluster
+nimbusctl federate status
+```
+
+Les membres sont enregistrés dans le store Raft (le join token y est chiffré et n'est jamais
+renvoyé par l'API) : ils survivent aux redémarrages et aux changements de leader. L'identité obtenue
+auprès de chaque membre est renouvelée automatiquement. Il n'y a pas de bascule automatique de
+réplicas d'un cluster à l'autre si l'un tombe.
+
 ## Haute disponibilité
 
 Plusieurs `nimbus-apiserver` peuvent former un cluster Raft (`-bootstrap` sur le premier,
@@ -259,7 +274,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | FinOps (estimation des coûts) | ✅ |
 | Politiques réseau | ⚠️ expérimental : stockées et évaluables, **pas appliquées** (pas de dataplane) |
 | Mesh | ⚠️ partiel : répartition, nouvelle tentative et circuit breaker sur les Services (couche 4) ; pas de mTLS entre applications |
-| Fédération multi-cluster | ⚠️ partiel : registre de clusters et liste des pods fédérés |
+| Fédération multi-cluster | ⚠️ partiel : membres persistants, déploiement réparti par cluster, état agrégé ; pas de bascule automatique entre clusters |
 | Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu |
 | Mises à jour progressives avec rollback automatique | ✅ (pas encore de contrôles applicatifs du type health check HTTP) |
 | Nœuds Windows / macOS | ❌ prévu (Linux amd64 uniquement) |

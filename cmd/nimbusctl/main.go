@@ -43,6 +43,8 @@ func main() {
 	root.AddCommand(newEditCmd())
 	root.AddCommand(newBackupCmd())
 	root.AddCommand(newRestoreCmd())
+	root.AddCommand(newClusterCmd())
+	root.AddCommand(newFederateCmd())
 	root.AddCommand(newConfigCmd())
 	root.AddCommand(newGenerateKeyCmd())
 	root.AddCommand(newSignImageCmd())

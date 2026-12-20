@@ -65,6 +65,9 @@ var methodResourceVerb = map[string]struct{ Resource, Verb string }{
 	"/nimbuscore.v1.FederationService/ListClusters":      {"federation", "list"},
 	"/nimbuscore.v1.FederationService/ListFederatedPods": {"federation", "list"},
 
+	"/nimbuscore.v1.FederationService/ApplyFederatedDeployment": {"federation", "apply"},
+	"/nimbuscore.v1.FederationService/ListFederatedDeployments": {"federation", "list"},
+
 	"/nimbuscore.v1.AdminService/JoinRaft": {"admin", "join"},
 
 	raftForwardApplyMethod: {"admin", "apply"},

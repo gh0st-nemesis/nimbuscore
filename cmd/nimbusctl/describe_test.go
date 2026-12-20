@@ -56,3 +56,15 @@ func TestEditorCommandPrecedence(t *testing.T) {
 		t.Errorf("editorCommand() = %v, want NIMBUS_EDITOR to win", got)
 	}
 }
+
+func TestParsePlacements(t *testing.T) {
+	got, err := parsePlacements("paris=3, berlin=0")
+	if err != nil || len(got) != 2 || got[0].GetCluster() != "paris" || got[0].GetReplicas() != 3 || got[1].GetReplicas() != 0 {
+		t.Fatalf("parsePlacements = %v, %v", got, err)
+	}
+	for _, bad := range []string{"", "paris", "paris=-1", "=2", "paris=x"} {
+		if _, err := parsePlacements(bad); err == nil {
+			t.Errorf("parsePlacements(%q) accepted", bad)
+		}
+	}
+}

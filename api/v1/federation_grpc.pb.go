@@ -19,10 +19,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	FederationService_RegisterCluster_FullMethodName   = "/nimbuscore.v1.FederationService/RegisterCluster"
-	FederationService_UnregisterCluster_FullMethodName = "/nimbuscore.v1.FederationService/UnregisterCluster"
-	FederationService_ListClusters_FullMethodName      = "/nimbuscore.v1.FederationService/ListClusters"
-	FederationService_ListFederatedPods_FullMethodName = "/nimbuscore.v1.FederationService/ListFederatedPods"
+	FederationService_RegisterCluster_FullMethodName          = "/nimbuscore.v1.FederationService/RegisterCluster"
+	FederationService_UnregisterCluster_FullMethodName        = "/nimbuscore.v1.FederationService/UnregisterCluster"
+	FederationService_ListClusters_FullMethodName             = "/nimbuscore.v1.FederationService/ListClusters"
+	FederationService_ListFederatedPods_FullMethodName        = "/nimbuscore.v1.FederationService/ListFederatedPods"
+	FederationService_ApplyFederatedDeployment_FullMethodName = "/nimbuscore.v1.FederationService/ApplyFederatedDeployment"
+	FederationService_ListFederatedDeployments_FullMethodName = "/nimbuscore.v1.FederationService/ListFederatedDeployments"
 )
 
 // FederationServiceClient is the client API for FederationService service.
@@ -33,6 +35,10 @@ type FederationServiceClient interface {
 	UnregisterCluster(ctx context.Context, in *UnregisterClusterRequest, opts ...grpc.CallOption) (*UnregisterClusterResponse, error)
 	ListClusters(ctx context.Context, in *ListClustersRequest, opts ...grpc.CallOption) (*ListClustersResponse, error)
 	ListFederatedPods(ctx context.Context, in *ListFederatedPodsRequest, opts ...grpc.CallOption) (*ListFederatedPodsResponse, error)
+	// Creates or updates one Deployment on several member clusters, with a
+	// replica count per cluster (0 removes it from that cluster).
+	ApplyFederatedDeployment(ctx context.Context, in *ApplyFederatedDeploymentRequest, opts ...grpc.CallOption) (*ApplyFederatedDeploymentResponse, error)
+	ListFederatedDeployments(ctx context.Context, in *ListFederatedDeploymentsRequest, opts ...grpc.CallOption) (*ListFederatedDeploymentsResponse, error)
 }
 
 type federationServiceClient struct {
@@ -83,6 +89,26 @@ func (c *federationServiceClient) ListFederatedPods(ctx context.Context, in *Lis
 	return out, nil
 }
 
+func (c *federationServiceClient) ApplyFederatedDeployment(ctx context.Context, in *ApplyFederatedDeploymentRequest, opts ...grpc.CallOption) (*ApplyFederatedDeploymentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyFederatedDeploymentResponse)
+	err := c.cc.Invoke(ctx, FederationService_ApplyFederatedDeployment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *federationServiceClient) ListFederatedDeployments(ctx context.Context, in *ListFederatedDeploymentsRequest, opts ...grpc.CallOption) (*ListFederatedDeploymentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFederatedDeploymentsResponse)
+	err := c.cc.Invoke(ctx, FederationService_ListFederatedDeployments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FederationServiceServer is the server API for FederationService service.
 // All implementations must embed UnimplementedFederationServiceServer
 // for forward compatibility.
@@ -91,6 +117,10 @@ type FederationServiceServer interface {
 	UnregisterCluster(context.Context, *UnregisterClusterRequest) (*UnregisterClusterResponse, error)
 	ListClusters(context.Context, *ListClustersRequest) (*ListClustersResponse, error)
 	ListFederatedPods(context.Context, *ListFederatedPodsRequest) (*ListFederatedPodsResponse, error)
+	// Creates or updates one Deployment on several member clusters, with a
+	// replica count per cluster (0 removes it from that cluster).
+	ApplyFederatedDeployment(context.Context, *ApplyFederatedDeploymentRequest) (*ApplyFederatedDeploymentResponse, error)
+	ListFederatedDeployments(context.Context, *ListFederatedDeploymentsRequest) (*ListFederatedDeploymentsResponse, error)
 	mustEmbedUnimplementedFederationServiceServer()
 }
 
@@ -112,6 +142,12 @@ func (UnimplementedFederationServiceServer) ListClusters(context.Context, *ListC
 }
 func (UnimplementedFederationServiceServer) ListFederatedPods(context.Context, *ListFederatedPodsRequest) (*ListFederatedPodsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListFederatedPods not implemented")
+}
+func (UnimplementedFederationServiceServer) ApplyFederatedDeployment(context.Context, *ApplyFederatedDeploymentRequest) (*ApplyFederatedDeploymentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyFederatedDeployment not implemented")
+}
+func (UnimplementedFederationServiceServer) ListFederatedDeployments(context.Context, *ListFederatedDeploymentsRequest) (*ListFederatedDeploymentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFederatedDeployments not implemented")
 }
 func (UnimplementedFederationServiceServer) mustEmbedUnimplementedFederationServiceServer() {}
 func (UnimplementedFederationServiceServer) testEmbeddedByValue()                           {}
@@ -206,6 +242,42 @@ func _FederationService_ListFederatedPods_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FederationService_ApplyFederatedDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyFederatedDeploymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FederationServiceServer).ApplyFederatedDeployment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FederationService_ApplyFederatedDeployment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FederationServiceServer).ApplyFederatedDeployment(ctx, req.(*ApplyFederatedDeploymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _FederationService_ListFederatedDeployments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFederatedDeploymentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FederationServiceServer).ListFederatedDeployments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FederationService_ListFederatedDeployments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FederationServiceServer).ListFederatedDeployments(ctx, req.(*ListFederatedDeploymentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FederationService_ServiceDesc is the grpc.ServiceDesc for FederationService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -228,6 +300,14 @@ var FederationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListFederatedPods",
 			Handler:    _FederationService_ListFederatedPods_Handler,
+		},
+		{
+			MethodName: "ApplyFederatedDeployment",
+			Handler:    _FederationService_ApplyFederatedDeployment_Handler,
+		},
+		{
+			MethodName: "ListFederatedDeployments",
+			Handler:    _FederationService_ListFederatedDeployments_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
