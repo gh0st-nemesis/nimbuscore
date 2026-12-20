@@ -239,14 +239,19 @@ Un control plane peut piloter d'autres clusters NimbusCore :
 
 ```bash
 nimbusctl cluster add paris --api-addr=10.1.0.5:7443 --member-join-token=<token du cluster paris>
-nimbusctl federate apply -f web.json --placement paris=3,berlin=1   # 0 retire le déploiement d'un cluster
+nimbusctl federate apply -f web.json --placement paris=3,berlin=1 --failover
 nimbusctl federate status
 ```
 
+Le cluster pilote garde en mémoire la répartition voulue et maintient chaque membre au bon nombre de
+réplicas (toutes les 30 s, côté leader). Avec `--failover`, si un membre ne répond plus 3 fois de
+suite, ses réplicas sont répartis sur les autres membres placés, puis rendus à son retour. `0` retire
+le déploiement d'un cluster ; `0` partout arrête de le gérer. Seuls la présence et le nombre de
+réplicas sont maintenus (un membre qui a l'autoscaling horizontal garde son propre nombre).
+
 Les membres sont enregistrés dans le store Raft (le join token y est chiffré et n'est jamais
 renvoyé par l'API) : ils survivent aux redémarrages et aux changements de leader. L'identité obtenue
-auprès de chaque membre est renouvelée automatiquement. Il n'y a pas de bascule automatique de
-réplicas d'un cluster à l'autre si l'un tombe.
+auprès de chaque membre est renouvelée automatiquement.
 
 ## Haute disponibilité
 
@@ -297,7 +302,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | FinOps (estimation des coûts) | ✅ |
 | Politiques réseau | ⚠️ expérimental : stockées et évaluables, **pas appliquées** (voir le [plan eBPF](docs/plans/ebpf-dataplane.md)) |
 | Mesh | ⚠️ partiel : répartition, nouvelle tentative et circuit breaker sur les Services (couche 4) ; pas de mTLS entre applications |
-| Fédération multi-cluster | ⚠️ partiel : membres persistants, déploiement réparti par cluster, état agrégé ; pas de bascule automatique entre clusters |
+| Fédération multi-cluster | ✅ membres persistants, déploiement réparti, bascule automatique (pas de plan de contrôle unique pour toutes les ressources) |
 | Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu ([plan](docs/plans/ebpf-dataplane.md)) |
 | Mises à jour progressives avec rollback automatique, health checks HTTP/TCP | ✅ |
 | Nœuds Windows / macOS | ❌ prévu, Linux amd64 uniquement ([plan](docs/plans/windows-macos-nodes.md)) |

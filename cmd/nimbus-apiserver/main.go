@@ -264,7 +264,8 @@ func main() {
 	secretSvc := apiserver.NewSecretService(raftStore)
 	v1.RegisterSecretServiceServer(srv.GRPCServer(), secretSvc)
 	v1.RegisterBackupServiceServer(srv.GRPCServer(), apiserver.NewBackupService(raftStore))
-	v1.RegisterFederationServiceServer(srv.GRPCServer(), apiserver.NewFederationService(raftStore))
+	federationSvc, federationReconciler := apiserver.NewFederationService(raftStore)
+	v1.RegisterFederationServiceServer(srv.GRPCServer(), federationSvc)
 	v1.RegisterFinOpsServiceServer(srv.GRPCServer(), apiserver.NewFinOpsService(pods, finops.CostModel{CPUCoreHour: *costCPUCoreHour, MemoryGBHour: *costMemoryGBHour}))
 	if imageSigningPub != nil {
 		v1.RegisterImageRegistryServiceServer(srv.GRPCServer(), apiserver.NewImageRegistryService(raftStore, imageSigningPub))
@@ -279,6 +280,7 @@ func main() {
 	mgr.Register(controller.NewNodeHealthReconciler(nodes, 0, 0))
 	mgr.Register(controller.NewHorizontalAutoscaler(deployments, pods, nodes, 0))
 	mgr.Register(controller.NewVerticalAutoscaler(deployments, pods, 0))
+	mgr.Register(federationReconciler)
 	mgr.Register(controller.NewKeyRotationReconciler(raftStore, *secretKeyRotationInterval))
 	var gitOpsReconciler *gitops.Reconciler
 	if *gitOpsRepoURL != "" {

@@ -41,6 +41,29 @@ message FederatedPlacement {
 message ApplyFederatedDeploymentRequest {
   Deployment deployment = 1;
   repeated FederatedPlacement placements = 2;
+  // Move the replicas of a member that stops answering to the other
+  // placed members, and give them back when it returns.
+  bool failover = 3;
+}
+
+// FederatedDeployment is what the federating cluster remembers of an
+// ApplyFederatedDeployment, so it can keep members in line and fail over.
+message FederatedDeployment {
+  Deployment deployment = 1;
+  repeated FederatedPlacement placements = 2;
+  bool failover = 3;
+  repeated FederatedClusterState clusters = 4;
+  string message = 5;
+}
+
+message FederatedClusterState {
+  string cluster = 1;
+  bool reachable = 2;
+  // Consecutive failed checks.
+  int32 failures = 3;
+  // Replicas currently asked of this member (its placement, plus any
+  // taken over from an unreachable member).
+  int32 replicas = 4;
 }
 
 message FederatedApplyResult {
@@ -65,6 +88,8 @@ message FederatedDeployments {
 
 message ListFederatedDeploymentsResponse {
   repeated FederatedDeployments results = 1;
+  // What the federating cluster is enforcing, with each member's state.
+  repeated FederatedDeployment plans = 2;
 }
 
 message RegisterClusterRequest {

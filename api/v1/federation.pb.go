@@ -197,9 +197,12 @@ func (x *FederatedPlacement) GetReplicas() int32 {
 }
 
 type ApplyFederatedDeploymentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Deployment    *Deployment            `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
-	Placements    []*FederatedPlacement  `protobuf:"bytes,2,rep,name=placements,proto3" json:"placements,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Deployment *Deployment            `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	Placements []*FederatedPlacement  `protobuf:"bytes,2,rep,name=placements,proto3" json:"placements,omitempty"`
+	// Move the replicas of a member that stops answering to the other
+	// placed members, and give them back when it returns.
+	Failover      bool `protobuf:"varint,3,opt,name=failover,proto3" json:"failover,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -248,6 +251,162 @@ func (x *ApplyFederatedDeploymentRequest) GetPlacements() []*FederatedPlacement 
 	return nil
 }
 
+func (x *ApplyFederatedDeploymentRequest) GetFailover() bool {
+	if x != nil {
+		return x.Failover
+	}
+	return false
+}
+
+// FederatedDeployment is what the federating cluster remembers of an
+// ApplyFederatedDeployment, so it can keep members in line and fail over.
+type FederatedDeployment struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Deployment    *Deployment              `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	Placements    []*FederatedPlacement    `protobuf:"bytes,2,rep,name=placements,proto3" json:"placements,omitempty"`
+	Failover      bool                     `protobuf:"varint,3,opt,name=failover,proto3" json:"failover,omitempty"`
+	Clusters      []*FederatedClusterState `protobuf:"bytes,4,rep,name=clusters,proto3" json:"clusters,omitempty"`
+	Message       string                   `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FederatedDeployment) Reset() {
+	*x = FederatedDeployment{}
+	mi := &file_federation_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FederatedDeployment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FederatedDeployment) ProtoMessage() {}
+
+func (x *FederatedDeployment) ProtoReflect() protoreflect.Message {
+	mi := &file_federation_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FederatedDeployment.ProtoReflect.Descriptor instead.
+func (*FederatedDeployment) Descriptor() ([]byte, []int) {
+	return file_federation_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *FederatedDeployment) GetDeployment() *Deployment {
+	if x != nil {
+		return x.Deployment
+	}
+	return nil
+}
+
+func (x *FederatedDeployment) GetPlacements() []*FederatedPlacement {
+	if x != nil {
+		return x.Placements
+	}
+	return nil
+}
+
+func (x *FederatedDeployment) GetFailover() bool {
+	if x != nil {
+		return x.Failover
+	}
+	return false
+}
+
+func (x *FederatedDeployment) GetClusters() []*FederatedClusterState {
+	if x != nil {
+		return x.Clusters
+	}
+	return nil
+}
+
+func (x *FederatedDeployment) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type FederatedClusterState struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Cluster   string                 `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Reachable bool                   `protobuf:"varint,2,opt,name=reachable,proto3" json:"reachable,omitempty"`
+	// Consecutive failed checks.
+	Failures int32 `protobuf:"varint,3,opt,name=failures,proto3" json:"failures,omitempty"`
+	// Replicas currently asked of this member (its placement, plus any
+	// taken over from an unreachable member).
+	Replicas      int32 `protobuf:"varint,4,opt,name=replicas,proto3" json:"replicas,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FederatedClusterState) Reset() {
+	*x = FederatedClusterState{}
+	mi := &file_federation_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FederatedClusterState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FederatedClusterState) ProtoMessage() {}
+
+func (x *FederatedClusterState) ProtoReflect() protoreflect.Message {
+	mi := &file_federation_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FederatedClusterState.ProtoReflect.Descriptor instead.
+func (*FederatedClusterState) Descriptor() ([]byte, []int) {
+	return file_federation_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FederatedClusterState) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *FederatedClusterState) GetReachable() bool {
+	if x != nil {
+		return x.Reachable
+	}
+	return false
+}
+
+func (x *FederatedClusterState) GetFailures() int32 {
+	if x != nil {
+		return x.Failures
+	}
+	return 0
+}
+
+func (x *FederatedClusterState) GetReplicas() int32 {
+	if x != nil {
+		return x.Replicas
+	}
+	return 0
+}
+
 type FederatedApplyResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Cluster       string                 `protobuf:"bytes,1,opt,name=cluster,proto3" json:"cluster,omitempty"`
@@ -259,7 +418,7 @@ type FederatedApplyResult struct {
 
 func (x *FederatedApplyResult) Reset() {
 	*x = FederatedApplyResult{}
-	mi := &file_federation_proto_msgTypes[4]
+	mi := &file_federation_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -271,7 +430,7 @@ func (x *FederatedApplyResult) String() string {
 func (*FederatedApplyResult) ProtoMessage() {}
 
 func (x *FederatedApplyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[4]
+	mi := &file_federation_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -284,7 +443,7 @@ func (x *FederatedApplyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederatedApplyResult.ProtoReflect.Descriptor instead.
 func (*FederatedApplyResult) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{4}
+	return file_federation_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *FederatedApplyResult) GetCluster() string {
@@ -317,7 +476,7 @@ type ApplyFederatedDeploymentResponse struct {
 
 func (x *ApplyFederatedDeploymentResponse) Reset() {
 	*x = ApplyFederatedDeploymentResponse{}
-	mi := &file_federation_proto_msgTypes[5]
+	mi := &file_federation_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +488,7 @@ func (x *ApplyFederatedDeploymentResponse) String() string {
 func (*ApplyFederatedDeploymentResponse) ProtoMessage() {}
 
 func (x *ApplyFederatedDeploymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[5]
+	mi := &file_federation_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,7 +501,7 @@ func (x *ApplyFederatedDeploymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyFederatedDeploymentResponse.ProtoReflect.Descriptor instead.
 func (*ApplyFederatedDeploymentResponse) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{5}
+	return file_federation_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ApplyFederatedDeploymentResponse) GetResults() []*FederatedApplyResult {
@@ -361,7 +520,7 @@ type ListFederatedDeploymentsRequest struct {
 
 func (x *ListFederatedDeploymentsRequest) Reset() {
 	*x = ListFederatedDeploymentsRequest{}
-	mi := &file_federation_proto_msgTypes[6]
+	mi := &file_federation_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -373,7 +532,7 @@ func (x *ListFederatedDeploymentsRequest) String() string {
 func (*ListFederatedDeploymentsRequest) ProtoMessage() {}
 
 func (x *ListFederatedDeploymentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[6]
+	mi := &file_federation_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -386,7 +545,7 @@ func (x *ListFederatedDeploymentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFederatedDeploymentsRequest.ProtoReflect.Descriptor instead.
 func (*ListFederatedDeploymentsRequest) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{6}
+	return file_federation_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListFederatedDeploymentsRequest) GetNamespace() string {
@@ -407,7 +566,7 @@ type FederatedDeployments struct {
 
 func (x *FederatedDeployments) Reset() {
 	*x = FederatedDeployments{}
-	mi := &file_federation_proto_msgTypes[7]
+	mi := &file_federation_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -419,7 +578,7 @@ func (x *FederatedDeployments) String() string {
 func (*FederatedDeployments) ProtoMessage() {}
 
 func (x *FederatedDeployments) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[7]
+	mi := &file_federation_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -432,7 +591,7 @@ func (x *FederatedDeployments) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederatedDeployments.ProtoReflect.Descriptor instead.
 func (*FederatedDeployments) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{7}
+	return file_federation_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FederatedDeployments) GetCluster() string {
@@ -457,15 +616,17 @@ func (x *FederatedDeployments) GetError() string {
 }
 
 type ListFederatedDeploymentsResponse struct {
-	state         protoimpl.MessageState  `protogen:"open.v1"`
-	Results       []*FederatedDeployments `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	state   protoimpl.MessageState  `protogen:"open.v1"`
+	Results []*FederatedDeployments `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	// What the federating cluster is enforcing, with each member's state.
+	Plans         []*FederatedDeployment `protobuf:"bytes,2,rep,name=plans,proto3" json:"plans,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListFederatedDeploymentsResponse) Reset() {
 	*x = ListFederatedDeploymentsResponse{}
-	mi := &file_federation_proto_msgTypes[8]
+	mi := &file_federation_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -477,7 +638,7 @@ func (x *ListFederatedDeploymentsResponse) String() string {
 func (*ListFederatedDeploymentsResponse) ProtoMessage() {}
 
 func (x *ListFederatedDeploymentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[8]
+	mi := &file_federation_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -490,12 +651,19 @@ func (x *ListFederatedDeploymentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFederatedDeploymentsResponse.ProtoReflect.Descriptor instead.
 func (*ListFederatedDeploymentsResponse) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{8}
+	return file_federation_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListFederatedDeploymentsResponse) GetResults() []*FederatedDeployments {
 	if x != nil {
 		return x.Results
+	}
+	return nil
+}
+
+func (x *ListFederatedDeploymentsResponse) GetPlans() []*FederatedDeployment {
+	if x != nil {
+		return x.Plans
 	}
 	return nil
 }
@@ -511,7 +679,7 @@ type RegisterClusterRequest struct {
 
 func (x *RegisterClusterRequest) Reset() {
 	*x = RegisterClusterRequest{}
-	mi := &file_federation_proto_msgTypes[9]
+	mi := &file_federation_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +691,7 @@ func (x *RegisterClusterRequest) String() string {
 func (*RegisterClusterRequest) ProtoMessage() {}
 
 func (x *RegisterClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[9]
+	mi := &file_federation_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -536,7 +704,7 @@ func (x *RegisterClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterClusterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterClusterRequest) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{9}
+	return file_federation_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RegisterClusterRequest) GetName() string {
@@ -569,7 +737,7 @@ type UnregisterClusterRequest struct {
 
 func (x *UnregisterClusterRequest) Reset() {
 	*x = UnregisterClusterRequest{}
-	mi := &file_federation_proto_msgTypes[10]
+	mi := &file_federation_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -581,7 +749,7 @@ func (x *UnregisterClusterRequest) String() string {
 func (*UnregisterClusterRequest) ProtoMessage() {}
 
 func (x *UnregisterClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[10]
+	mi := &file_federation_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -594,7 +762,7 @@ func (x *UnregisterClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterClusterRequest.ProtoReflect.Descriptor instead.
 func (*UnregisterClusterRequest) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{10}
+	return file_federation_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UnregisterClusterRequest) GetName() string {
@@ -612,7 +780,7 @@ type UnregisterClusterResponse struct {
 
 func (x *UnregisterClusterResponse) Reset() {
 	*x = UnregisterClusterResponse{}
-	mi := &file_federation_proto_msgTypes[11]
+	mi := &file_federation_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -624,7 +792,7 @@ func (x *UnregisterClusterResponse) String() string {
 func (*UnregisterClusterResponse) ProtoMessage() {}
 
 func (x *UnregisterClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[11]
+	mi := &file_federation_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -637,7 +805,7 @@ func (x *UnregisterClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterClusterResponse.ProtoReflect.Descriptor instead.
 func (*UnregisterClusterResponse) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{11}
+	return file_federation_proto_rawDescGZIP(), []int{13}
 }
 
 type ListClustersRequest struct {
@@ -648,7 +816,7 @@ type ListClustersRequest struct {
 
 func (x *ListClustersRequest) Reset() {
 	*x = ListClustersRequest{}
-	mi := &file_federation_proto_msgTypes[12]
+	mi := &file_federation_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -660,7 +828,7 @@ func (x *ListClustersRequest) String() string {
 func (*ListClustersRequest) ProtoMessage() {}
 
 func (x *ListClustersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[12]
+	mi := &file_federation_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -673,7 +841,7 @@ func (x *ListClustersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClustersRequest.ProtoReflect.Descriptor instead.
 func (*ListClustersRequest) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{12}
+	return file_federation_proto_rawDescGZIP(), []int{14}
 }
 
 type ListClustersResponse struct {
@@ -685,7 +853,7 @@ type ListClustersResponse struct {
 
 func (x *ListClustersResponse) Reset() {
 	*x = ListClustersResponse{}
-	mi := &file_federation_proto_msgTypes[13]
+	mi := &file_federation_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -697,7 +865,7 @@ func (x *ListClustersResponse) String() string {
 func (*ListClustersResponse) ProtoMessage() {}
 
 func (x *ListClustersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[13]
+	mi := &file_federation_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -710,7 +878,7 @@ func (x *ListClustersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClustersResponse.ProtoReflect.Descriptor instead.
 func (*ListClustersResponse) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{13}
+	return file_federation_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListClustersResponse) GetItems() []*RemoteCluster {
@@ -729,7 +897,7 @@ type ListFederatedPodsRequest struct {
 
 func (x *ListFederatedPodsRequest) Reset() {
 	*x = ListFederatedPodsRequest{}
-	mi := &file_federation_proto_msgTypes[14]
+	mi := &file_federation_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -741,7 +909,7 @@ func (x *ListFederatedPodsRequest) String() string {
 func (*ListFederatedPodsRequest) ProtoMessage() {}
 
 func (x *ListFederatedPodsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[14]
+	mi := &file_federation_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -754,7 +922,7 @@ func (x *ListFederatedPodsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFederatedPodsRequest.ProtoReflect.Descriptor instead.
 func (*ListFederatedPodsRequest) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{14}
+	return file_federation_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListFederatedPodsRequest) GetNamespace() string {
@@ -775,7 +943,7 @@ type FederatedPods struct {
 
 func (x *FederatedPods) Reset() {
 	*x = FederatedPods{}
-	mi := &file_federation_proto_msgTypes[15]
+	mi := &file_federation_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -787,7 +955,7 @@ func (x *FederatedPods) String() string {
 func (*FederatedPods) ProtoMessage() {}
 
 func (x *FederatedPods) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[15]
+	mi := &file_federation_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -800,7 +968,7 @@ func (x *FederatedPods) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederatedPods.ProtoReflect.Descriptor instead.
 func (*FederatedPods) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{15}
+	return file_federation_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *FederatedPods) GetCluster() string {
@@ -833,7 +1001,7 @@ type ListFederatedPodsResponse struct {
 
 func (x *ListFederatedPodsResponse) Reset() {
 	*x = ListFederatedPodsResponse{}
-	mi := &file_federation_proto_msgTypes[16]
+	mi := &file_federation_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -845,7 +1013,7 @@ func (x *ListFederatedPodsResponse) String() string {
 func (*ListFederatedPodsResponse) ProtoMessage() {}
 
 func (x *ListFederatedPodsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_federation_proto_msgTypes[16]
+	mi := &file_federation_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -858,7 +1026,7 @@ func (x *ListFederatedPodsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFederatedPodsResponse.ProtoReflect.Descriptor instead.
 func (*ListFederatedPodsResponse) Descriptor() ([]byte, []int) {
-	return file_federation_proto_rawDescGZIP(), []int{16}
+	return file_federation_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListFederatedPodsResponse) GetResults() []*FederatedPods {
@@ -884,14 +1052,30 @@ const file_federation_proto_rawDesc = "" +
 	"\x0fregistered_unix\x18\x04 \x01(\x03R\x0eregisteredUnix\"J\n" +
 	"\x12FederatedPlacement\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1a\n" +
-	"\breplicas\x18\x02 \x01(\x05R\breplicas\"\x9f\x01\n" +
+	"\breplicas\x18\x02 \x01(\x05R\breplicas\"\xbb\x01\n" +
 	"\x1fApplyFederatedDeploymentRequest\x129\n" +
 	"\n" +
 	"deployment\x18\x01 \x01(\v2\x19.nimbuscore.v1.DeploymentR\n" +
 	"deployment\x12A\n" +
 	"\n" +
 	"placements\x18\x02 \x03(\v2!.nimbuscore.v1.FederatedPlacementR\n" +
-	"placements\"b\n" +
+	"placements\x12\x1a\n" +
+	"\bfailover\x18\x03 \x01(\bR\bfailover\"\x8b\x02\n" +
+	"\x13FederatedDeployment\x129\n" +
+	"\n" +
+	"deployment\x18\x01 \x01(\v2\x19.nimbuscore.v1.DeploymentR\n" +
+	"deployment\x12A\n" +
+	"\n" +
+	"placements\x18\x02 \x03(\v2!.nimbuscore.v1.FederatedPlacementR\n" +
+	"placements\x12\x1a\n" +
+	"\bfailover\x18\x03 \x01(\bR\bfailover\x12@\n" +
+	"\bclusters\x18\x04 \x03(\v2$.nimbuscore.v1.FederatedClusterStateR\bclusters\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\x87\x01\n" +
+	"\x15FederatedClusterState\x12\x18\n" +
+	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1c\n" +
+	"\treachable\x18\x02 \x01(\bR\treachable\x12\x1a\n" +
+	"\bfailures\x18\x03 \x01(\x05R\bfailures\x12\x1a\n" +
+	"\breplicas\x18\x04 \x01(\x05R\breplicas\"b\n" +
 	"\x14FederatedApplyResult\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1a\n" +
 	"\breplicas\x18\x02 \x01(\x05R\breplicas\x12\x14\n" +
@@ -903,9 +1087,10 @@ const file_federation_proto_rawDesc = "" +
 	"\x14FederatedDeployments\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12/\n" +
 	"\x05items\x18\x02 \x03(\v2\x19.nimbuscore.v1.DeploymentR\x05items\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"a\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\x9b\x01\n" +
 	" ListFederatedDeploymentsResponse\x12=\n" +
-	"\aresults\x18\x01 \x03(\v2#.nimbuscore.v1.FederatedDeploymentsR\aresults\"f\n" +
+	"\aresults\x18\x01 \x03(\v2#.nimbuscore.v1.FederatedDeploymentsR\aresults\x128\n" +
+	"\x05plans\x18\x02 \x03(\v2\".nimbuscore.v1.FederatedDeploymentR\x05plans\"f\n" +
 	"\x16RegisterClusterRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\bapi_addr\x18\x02 \x01(\tR\aapiAddr\x12\x1d\n" +
@@ -945,54 +1130,60 @@ func file_federation_proto_rawDescGZIP() []byte {
 	return file_federation_proto_rawDescData
 }
 
-var file_federation_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_federation_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_federation_proto_goTypes = []any{
 	(*RemoteCluster)(nil),                    // 0: nimbuscore.v1.RemoteCluster
 	(*FederationMembership)(nil),             // 1: nimbuscore.v1.FederationMembership
 	(*FederatedPlacement)(nil),               // 2: nimbuscore.v1.FederatedPlacement
 	(*ApplyFederatedDeploymentRequest)(nil),  // 3: nimbuscore.v1.ApplyFederatedDeploymentRequest
-	(*FederatedApplyResult)(nil),             // 4: nimbuscore.v1.FederatedApplyResult
-	(*ApplyFederatedDeploymentResponse)(nil), // 5: nimbuscore.v1.ApplyFederatedDeploymentResponse
-	(*ListFederatedDeploymentsRequest)(nil),  // 6: nimbuscore.v1.ListFederatedDeploymentsRequest
-	(*FederatedDeployments)(nil),             // 7: nimbuscore.v1.FederatedDeployments
-	(*ListFederatedDeploymentsResponse)(nil), // 8: nimbuscore.v1.ListFederatedDeploymentsResponse
-	(*RegisterClusterRequest)(nil),           // 9: nimbuscore.v1.RegisterClusterRequest
-	(*UnregisterClusterRequest)(nil),         // 10: nimbuscore.v1.UnregisterClusterRequest
-	(*UnregisterClusterResponse)(nil),        // 11: nimbuscore.v1.UnregisterClusterResponse
-	(*ListClustersRequest)(nil),              // 12: nimbuscore.v1.ListClustersRequest
-	(*ListClustersResponse)(nil),             // 13: nimbuscore.v1.ListClustersResponse
-	(*ListFederatedPodsRequest)(nil),         // 14: nimbuscore.v1.ListFederatedPodsRequest
-	(*FederatedPods)(nil),                    // 15: nimbuscore.v1.FederatedPods
-	(*ListFederatedPodsResponse)(nil),        // 16: nimbuscore.v1.ListFederatedPodsResponse
-	(*Deployment)(nil),                       // 17: nimbuscore.v1.Deployment
-	(*Pod)(nil),                              // 18: nimbuscore.v1.Pod
+	(*FederatedDeployment)(nil),              // 4: nimbuscore.v1.FederatedDeployment
+	(*FederatedClusterState)(nil),            // 5: nimbuscore.v1.FederatedClusterState
+	(*FederatedApplyResult)(nil),             // 6: nimbuscore.v1.FederatedApplyResult
+	(*ApplyFederatedDeploymentResponse)(nil), // 7: nimbuscore.v1.ApplyFederatedDeploymentResponse
+	(*ListFederatedDeploymentsRequest)(nil),  // 8: nimbuscore.v1.ListFederatedDeploymentsRequest
+	(*FederatedDeployments)(nil),             // 9: nimbuscore.v1.FederatedDeployments
+	(*ListFederatedDeploymentsResponse)(nil), // 10: nimbuscore.v1.ListFederatedDeploymentsResponse
+	(*RegisterClusterRequest)(nil),           // 11: nimbuscore.v1.RegisterClusterRequest
+	(*UnregisterClusterRequest)(nil),         // 12: nimbuscore.v1.UnregisterClusterRequest
+	(*UnregisterClusterResponse)(nil),        // 13: nimbuscore.v1.UnregisterClusterResponse
+	(*ListClustersRequest)(nil),              // 14: nimbuscore.v1.ListClustersRequest
+	(*ListClustersResponse)(nil),             // 15: nimbuscore.v1.ListClustersResponse
+	(*ListFederatedPodsRequest)(nil),         // 16: nimbuscore.v1.ListFederatedPodsRequest
+	(*FederatedPods)(nil),                    // 17: nimbuscore.v1.FederatedPods
+	(*ListFederatedPodsResponse)(nil),        // 18: nimbuscore.v1.ListFederatedPodsResponse
+	(*Deployment)(nil),                       // 19: nimbuscore.v1.Deployment
+	(*Pod)(nil),                              // 20: nimbuscore.v1.Pod
 }
 var file_federation_proto_depIdxs = []int32{
-	17, // 0: nimbuscore.v1.ApplyFederatedDeploymentRequest.deployment:type_name -> nimbuscore.v1.Deployment
+	19, // 0: nimbuscore.v1.ApplyFederatedDeploymentRequest.deployment:type_name -> nimbuscore.v1.Deployment
 	2,  // 1: nimbuscore.v1.ApplyFederatedDeploymentRequest.placements:type_name -> nimbuscore.v1.FederatedPlacement
-	4,  // 2: nimbuscore.v1.ApplyFederatedDeploymentResponse.results:type_name -> nimbuscore.v1.FederatedApplyResult
-	17, // 3: nimbuscore.v1.FederatedDeployments.items:type_name -> nimbuscore.v1.Deployment
-	7,  // 4: nimbuscore.v1.ListFederatedDeploymentsResponse.results:type_name -> nimbuscore.v1.FederatedDeployments
-	0,  // 5: nimbuscore.v1.ListClustersResponse.items:type_name -> nimbuscore.v1.RemoteCluster
-	18, // 6: nimbuscore.v1.FederatedPods.items:type_name -> nimbuscore.v1.Pod
-	15, // 7: nimbuscore.v1.ListFederatedPodsResponse.results:type_name -> nimbuscore.v1.FederatedPods
-	9,  // 8: nimbuscore.v1.FederationService.RegisterCluster:input_type -> nimbuscore.v1.RegisterClusterRequest
-	10, // 9: nimbuscore.v1.FederationService.UnregisterCluster:input_type -> nimbuscore.v1.UnregisterClusterRequest
-	12, // 10: nimbuscore.v1.FederationService.ListClusters:input_type -> nimbuscore.v1.ListClustersRequest
-	14, // 11: nimbuscore.v1.FederationService.ListFederatedPods:input_type -> nimbuscore.v1.ListFederatedPodsRequest
-	3,  // 12: nimbuscore.v1.FederationService.ApplyFederatedDeployment:input_type -> nimbuscore.v1.ApplyFederatedDeploymentRequest
-	6,  // 13: nimbuscore.v1.FederationService.ListFederatedDeployments:input_type -> nimbuscore.v1.ListFederatedDeploymentsRequest
-	0,  // 14: nimbuscore.v1.FederationService.RegisterCluster:output_type -> nimbuscore.v1.RemoteCluster
-	11, // 15: nimbuscore.v1.FederationService.UnregisterCluster:output_type -> nimbuscore.v1.UnregisterClusterResponse
-	13, // 16: nimbuscore.v1.FederationService.ListClusters:output_type -> nimbuscore.v1.ListClustersResponse
-	16, // 17: nimbuscore.v1.FederationService.ListFederatedPods:output_type -> nimbuscore.v1.ListFederatedPodsResponse
-	5,  // 18: nimbuscore.v1.FederationService.ApplyFederatedDeployment:output_type -> nimbuscore.v1.ApplyFederatedDeploymentResponse
-	8,  // 19: nimbuscore.v1.FederationService.ListFederatedDeployments:output_type -> nimbuscore.v1.ListFederatedDeploymentsResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	19, // 2: nimbuscore.v1.FederatedDeployment.deployment:type_name -> nimbuscore.v1.Deployment
+	2,  // 3: nimbuscore.v1.FederatedDeployment.placements:type_name -> nimbuscore.v1.FederatedPlacement
+	5,  // 4: nimbuscore.v1.FederatedDeployment.clusters:type_name -> nimbuscore.v1.FederatedClusterState
+	6,  // 5: nimbuscore.v1.ApplyFederatedDeploymentResponse.results:type_name -> nimbuscore.v1.FederatedApplyResult
+	19, // 6: nimbuscore.v1.FederatedDeployments.items:type_name -> nimbuscore.v1.Deployment
+	9,  // 7: nimbuscore.v1.ListFederatedDeploymentsResponse.results:type_name -> nimbuscore.v1.FederatedDeployments
+	4,  // 8: nimbuscore.v1.ListFederatedDeploymentsResponse.plans:type_name -> nimbuscore.v1.FederatedDeployment
+	0,  // 9: nimbuscore.v1.ListClustersResponse.items:type_name -> nimbuscore.v1.RemoteCluster
+	20, // 10: nimbuscore.v1.FederatedPods.items:type_name -> nimbuscore.v1.Pod
+	17, // 11: nimbuscore.v1.ListFederatedPodsResponse.results:type_name -> nimbuscore.v1.FederatedPods
+	11, // 12: nimbuscore.v1.FederationService.RegisterCluster:input_type -> nimbuscore.v1.RegisterClusterRequest
+	12, // 13: nimbuscore.v1.FederationService.UnregisterCluster:input_type -> nimbuscore.v1.UnregisterClusterRequest
+	14, // 14: nimbuscore.v1.FederationService.ListClusters:input_type -> nimbuscore.v1.ListClustersRequest
+	16, // 15: nimbuscore.v1.FederationService.ListFederatedPods:input_type -> nimbuscore.v1.ListFederatedPodsRequest
+	3,  // 16: nimbuscore.v1.FederationService.ApplyFederatedDeployment:input_type -> nimbuscore.v1.ApplyFederatedDeploymentRequest
+	8,  // 17: nimbuscore.v1.FederationService.ListFederatedDeployments:input_type -> nimbuscore.v1.ListFederatedDeploymentsRequest
+	0,  // 18: nimbuscore.v1.FederationService.RegisterCluster:output_type -> nimbuscore.v1.RemoteCluster
+	13, // 19: nimbuscore.v1.FederationService.UnregisterCluster:output_type -> nimbuscore.v1.UnregisterClusterResponse
+	15, // 20: nimbuscore.v1.FederationService.ListClusters:output_type -> nimbuscore.v1.ListClustersResponse
+	18, // 21: nimbuscore.v1.FederationService.ListFederatedPods:output_type -> nimbuscore.v1.ListFederatedPodsResponse
+	7,  // 22: nimbuscore.v1.FederationService.ApplyFederatedDeployment:output_type -> nimbuscore.v1.ApplyFederatedDeploymentResponse
+	10, // 23: nimbuscore.v1.FederationService.ListFederatedDeployments:output_type -> nimbuscore.v1.ListFederatedDeploymentsResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_federation_proto_init() }
@@ -1008,7 +1199,7 @@ func file_federation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_federation_proto_rawDesc), len(file_federation_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

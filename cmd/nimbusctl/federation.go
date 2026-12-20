@@ -121,11 +121,15 @@ func newFederateCmd() *cobra.Command {
 	}
 
 	var file, placement string
+	var failover bool
 	apply := &cobra.Command{
 		Use:   "apply",
 		Short: "Apply a Deployment manifest to several member clusters",
-		Long:  "Example: nimbusctl federate apply -f web.json --placement paris=3,berlin=1 (0 removes it from a cluster)",
-		Args:  cobra.NoArgs,
+		Long: "Example: nimbusctl federate apply -f web.json --placement paris=3,berlin=1 --failover\n" +
+			"0 removes it from a cluster; 0 everywhere stops managing it. The federating cluster then keeps\n" +
+			"each member at its count and, with --failover, moves the replicas of a member that stops\n" +
+			"answering (3 checks, 30 s apart) to the other placed members until it is back.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			placements, err := parsePlacements(placement)
 			if err != nil {
@@ -145,7 +149,7 @@ func newFederateCmd() *cobra.Command {
 				return err
 			}
 			defer conn.Close()
-			resp, err := v1.NewFederationServiceClient(conn).ApplyFederatedDeployment(ctx, &v1.ApplyFederatedDeploymentRequest{Deployment: d, Placements: placements})
+			resp, err := v1.NewFederationServiceClient(conn).ApplyFederatedDeployment(ctx, &v1.ApplyFederatedDeploymentRequest{Deployment: d, Placements: placements, Failover: failover})
 			if err != nil {
 				return err
 			}
@@ -172,6 +176,7 @@ func newFederateCmd() *cobra.Command {
 	}
 	apply.Flags().StringVarP(&file, "file", "f", "", "Deployment manifest (JSON)")
 	apply.Flags().StringVar(&placement, "placement", "", "replicas per member cluster, e.g. paris=3,berlin=1")
+	apply.Flags().BoolVar(&failover, "failover", false, "move the replicas of an unreachable member to the others until it returns")
 	apply.MarkFlagRequired("file")      //nolint:errcheck
 	apply.MarkFlagRequired("placement") //nolint:errcheck
 
@@ -214,7 +219,32 @@ func newFederateCmd() *cobra.Command {
 			for _, r := range rows {
 				fmt.Fprintf(w, "%s\t%s\t%s\n", r.deployment, r.cluster, r.text)
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if len(resp.GetPlans()) > 0 {
+				fmt.Fprintln(cmd.OutOrStdout())
+				w = tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+				fmt.Fprintln(w, "MANAGED\tFAILOVER\tPLACEMENT\tSTATE")
+				for _, p := range resp.GetPlans() {
+					var parts []string
+					for _, c := range p.GetClusters() {
+						mark := ""
+						if !c.GetReachable() {
+							mark = " (unreachable)"
+						}
+						parts = append(parts, fmt.Sprintf("%s=%d%s", c.GetCluster(), c.GetReplicas(), mark))
+					}
+					if len(parts) == 0 {
+						for _, pl := range p.GetPlacements() {
+							parts = append(parts, fmt.Sprintf("%s=%d", pl.GetCluster(), pl.GetReplicas()))
+						}
+					}
+					fmt.Fprintf(w, "%s\t%v\t%s\t%s\n", p.GetDeployment().GetMetadata().GetName(), p.GetFailover(), strings.Join(parts, ", "), p.GetMessage())
+				}
+				return w.Flush()
+			}
+			return nil
 		},
 	}
 	statusCmd.Flags().StringVarP(&namespace, "namespace", "n", "default", "namespace")

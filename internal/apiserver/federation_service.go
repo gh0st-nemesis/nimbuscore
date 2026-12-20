@@ -40,20 +40,25 @@ type remoteConn struct {
 type federationService struct {
 	v1.UnimplementedFederationServiceServer
 	members *registry.Registry[*v1.FederationMembership]
+	plans   *registry.Registry[*v1.FederatedDeployment]
 	dial    remoteDialer
 
 	mu    sync.Mutex
 	conns map[string]*remoteConn
 }
 
-// NewFederationService keeps its members in s.
-func NewFederationService(s store.Store) v1.FederationServiceServer {
-	return newFederationService(s, enrollAndDial)
+// NewFederationService keeps its members and federated deployments in s.
+// The returned reconciler keeps members in line and fails over; register
+// it with the controller manager (it runs on the leader only).
+func NewFederationService(s store.Store) (v1.FederationServiceServer, *FederationReconciler) {
+	svc := newFederationService(s, enrollAndDial)
+	return svc, &FederationReconciler{svc: svc, interval: federationCheckInterval}
 }
 
 func newFederationService(s store.Store, dial remoteDialer) *federationService {
 	return &federationService{
 		members: registry.New(s, "federationmembers", func() *v1.FederationMembership { return &v1.FederationMembership{} }),
+		plans:   registry.New(s, "federateddeployments", func() *v1.FederatedDeployment { return &v1.FederatedDeployment{} }),
 		dial:    dial,
 		conns:   make(map[string]*remoteConn),
 	}
@@ -254,6 +259,11 @@ func (svc *federationService) ListFederatedDeployments(ctx context.Context, req 
 	for _, name := range sortedKeys(errs) {
 		resp.Results = append(resp.Results, &v1.FederatedDeployments{Cluster: name, Items: items[name], Error: errString(errs[name])})
 	}
+	plans, err := svc.plans.List(ctx, req.GetNamespace())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list federated deployments: %v", err)
+	}
+	resp.Plans = plans
 	return resp, nil
 }
 
@@ -274,6 +284,17 @@ func (svc *federationService) ApplyFederatedDeployment(ctx context.Context, req 
 			return nil, status.Errorf(codes.InvalidArgument, "invalid placement %v (cluster required and unique, replicas >= 0)", p)
 		}
 		seen[p.GetCluster()] = true
+	}
+
+	// Remember the plan, so members are kept in line (and failed over)
+	// after this call.
+	plan := &v1.FederatedDeployment{Deployment: proto.Clone(d).(*v1.Deployment), Placements: req.GetPlacements(), Failover: req.GetFailover()}
+	plan.Deployment.Status = nil
+	if prev, err := svc.plans.Get(ctx, d.GetMetadata().GetNamespace(), d.GetMetadata().GetName()); err == nil {
+		plan.Clusters = prev.GetClusters()
+	}
+	if err := svc.plans.Put(ctx, d.GetMetadata().GetNamespace(), d.GetMetadata().GetName(), plan); err != nil {
+		return nil, status.Errorf(codes.Internal, "store federated deployment: %v", err)
 	}
 
 	results := make([]*v1.FederatedApplyResult, len(req.GetPlacements()))
@@ -311,6 +332,19 @@ func (svc *federationService) ApplyFederatedDeployment(ctx context.Context, req 
 		}(i, p)
 	}
 	wg.Wait()
+
+	// Placed nowhere any more: nothing left to keep in line.
+	allZero := true
+	for _, p := range req.GetPlacements() {
+		if p.GetReplicas() > 0 {
+			allZero = false
+		}
+	}
+	if allZero {
+		if err := svc.plans.Delete(ctx, d.GetMetadata().GetNamespace(), d.GetMetadata().GetName()); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, status.Errorf(codes.Internal, "forget federated deployment: %v", err)
+		}
+	}
 	return &v1.ApplyFederatedDeploymentResponse{Results: results}, nil
 }
 
