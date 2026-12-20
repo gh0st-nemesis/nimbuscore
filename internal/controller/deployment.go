@@ -168,6 +168,9 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 
 	hash := TemplateHash(d.GetSpec().GetTemplate())
 	now := r.now()
+	if err := r.labelLegacyPods(ctx, d, owned, hash); err != nil {
+		return fmt.Errorf("label pods created before rollouts: %w", err)
+	}
 	rollout := evaluateRollout(d, append(owned, failedPods...), hash, d.GetStatus(), now)
 
 	current, err := r.deployments.Get(ctx, d.GetMetadata().GetNamespace(), d.GetMetadata().GetName())
@@ -422,6 +425,31 @@ func (r *DeploymentReconciler) claimVolumeNodes(ctx context.Context, d *v1.Deplo
 			return err
 		}
 		log.Printf("deployment-controller: %s/%s: claimed volume %s onto node %s", namespace, d.GetMetadata().GetName(), m.GetVolumeName(), nodeName)
+	}
+	return nil
+}
+
+// labelLegacyPods gives pods created before rollouts existed (no template
+// hash) the hash of the template they were running when first seen: the
+// last one the controller recorded, or the current one on the very first
+// reconcile after the upgrade. Without a persisted label they would match
+// whatever the template becomes and never be replaced.
+func (r *DeploymentReconciler) labelLegacyPods(ctx context.Context, d *v1.Deployment, owned []*v1.Pod, current string) error {
+	adopt := d.GetStatus().GetTemplateHash()
+	if adopt == "" {
+		adopt = current
+	}
+	for _, p := range owned {
+		if p.GetMetadata().GetLabels()[TemplateHashLabel] != "" {
+			continue
+		}
+		if p.Metadata.Labels == nil {
+			p.Metadata.Labels = map[string]string{}
+		}
+		p.Metadata.Labels[TemplateHashLabel] = adopt
+		if err := r.pods.Put(ctx, p.GetMetadata().GetNamespace(), p.GetMetadata().GetName(), p); err != nil {
+			return err
+		}
 	}
 	return nil
 }

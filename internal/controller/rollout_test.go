@@ -223,6 +223,13 @@ func TestPodsWithoutTemplateHashAreAdoptedWithoutRestart(t *testing.T) {
 	if h.deployment().Status.GetMessage() != "rollout complete" {
 		t.Fatalf("status = %+v", h.deployment().Status)
 	}
+
+	// Adopted pods must still be replaced by a later template change.
+	h.setImage("nginx:2")
+	h.settle(10)
+	if got := h.images(); got["nginx:1"] != 0 || got["nginx:2"] != 2 {
+		t.Fatalf("adopted pods were not rolled to the new template: %v", got)
+	}
 }
 
 func TestTemplateHashIsStable(t *testing.T) {
