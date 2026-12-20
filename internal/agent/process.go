@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	containerd "github.com/containerd/containerd/v2/client"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
@@ -41,6 +42,7 @@ type processRuntime struct {
 	volumesDir     string
 	missingStreaks map[string]int
 	nfs            *nfsMounter
+	cpuSamples     map[string]cpuSample
 }
 
 func newProcessRuntime() *processRuntime {
@@ -49,6 +51,7 @@ func newProcessRuntime() *processRuntime {
 		exited:         make(chan exitEvent, 32),
 		missingStreaks: make(map[string]int),
 		nfs:            newNFSMounter(),
+		cpuSamples:     make(map[string]cpuSample),
 	}
 }
 
@@ -94,28 +97,33 @@ func (r *processRuntime) restartCount(key string) int32 {
 	return 0
 }
 
-func (r *processRuntime) memoryUsageBytes(key string) int64 {
+// pidOf is the main process of a pod (the containerd task's, or the
+// plain process's), or 0.
+func (r *processRuntime) pidOf(key string) int32 {
 	r.mu.Lock()
 	tp, ok := r.procs[key]
 	r.mu.Unlock()
 	if !ok {
 		return 0
 	}
-
-	var pid int32
 	switch {
 	case tp.containerID != "":
 		found, err := containerdTaskPID(tp.containerID)
 		if err != nil {
 			return 0
 		}
-		pid = found
+		return found
 	case tp.cmd != nil && tp.cmd.Process != nil:
-		pid = int32(tp.cmd.Process.Pid)
-	default:
+		return int32(tp.cmd.Process.Pid)
+	}
+	return 0
+}
+
+func (r *processRuntime) memoryUsageBytes(key string) int64 {
+	pid := r.pidOf(key)
+	if pid == 0 {
 		return 0
 	}
-
 	proc, err := process.NewProcess(pid)
 	if err != nil {
 		return 0
@@ -125,6 +133,47 @@ func (r *processRuntime) memoryUsageBytes(key string) int64 {
 		return 0
 	}
 	return int64(info.RSS)
+}
+
+type cpuSample struct {
+	pid     int32
+	seconds float64 // user + system CPU time
+	at      time.Time
+}
+
+// cpuMillicores is the CPU the pod's main process used since the previous
+// call, in thousandths of a core (0 on the first call or after a restart).
+func (r *processRuntime) cpuMillicores(key string) int64 {
+	pid := r.pidOf(key)
+	if pid == 0 {
+		return 0
+	}
+	proc, err := process.NewProcess(pid)
+	if err != nil {
+		return 0
+	}
+	times, err := proc.Times()
+	if err != nil || times == nil {
+		return 0
+	}
+	now := cpuSample{pid: pid, seconds: times.User + times.System, at: time.Now()}
+	r.mu.Lock()
+	prev, ok := r.cpuSamples[key]
+	r.cpuSamples[key] = now
+	r.mu.Unlock()
+	return millicoresBetween(prev, now, ok)
+}
+
+func millicoresBetween(prev, now cpuSample, havePrev bool) int64 {
+	if !havePrev || prev.pid != now.pid {
+		return 0
+	}
+	wall := now.at.Sub(prev.at).Seconds()
+	used := now.seconds - prev.seconds
+	if wall <= 0 || used < 0 {
+		return 0
+	}
+	return int64(used / wall * 1000)
 }
 
 func firstContainer(pod *v1.Pod) *v1.Container {
@@ -463,6 +512,7 @@ func (r *processRuntime) stop(key string) {
 	r.mu.Lock()
 	tp, ok := r.procs[key]
 	delete(r.procs, key)
+	delete(r.cpuSamples, key)
 	r.mu.Unlock()
 
 	if !ok {

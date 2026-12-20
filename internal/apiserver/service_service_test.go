@@ -26,7 +26,7 @@ func TestServiceResolvesEndpointsFromMatchingRunningPods(t *testing.T) {
 	if err := pods.Put(ctx, "default", "web-0", &v1.Pod{
 		Metadata: &v1.ObjectMeta{Name: "web-0", Namespace: "default", Labels: map[string]string{"app": "web"}},
 		Spec:     &v1.PodSpec{NodeName: "worker-1"},
-		Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING},
+		Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING, Ready: true},
 	}); err != nil {
 		t.Fatalf("seed running pod: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestServiceResolvesEndpointsFromMatchingRunningPods(t *testing.T) {
 	if err := pods.Put(ctx, "default", "other", &v1.Pod{
 		Metadata: &v1.ObjectMeta{Name: "other", Namespace: "default", Labels: map[string]string{"app": "not-web"}},
 		Spec:     &v1.PodSpec{NodeName: "worker-1"},
-		Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING},
+		Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING, Ready: true},
 	}); err != nil {
 		t.Fatalf("seed non-matching pod: %v", err)
 	}
@@ -142,5 +142,32 @@ func TestServiceWithNoMatchingPodsHasNoEndpoints(t *testing.T) {
 	}
 	if len(created.GetStatus().GetEndpoints()) != 0 {
 		t.Errorf("got %d endpoints, want 0", len(created.GetStatus().GetEndpoints()))
+	}
+}
+
+func TestServiceSkipsPodsThatAreNotReady(t *testing.T) {
+	ctx := context.Background()
+	s := store.NewMemStore()
+	pods := registry.New(s, "pods", func() *v1.Pod { return &v1.Pod{} })
+	nodes := registry.New(s, "nodes", func() *v1.Node { return &v1.Node{} })
+	nodes.Put(ctx, "", "n1", &v1.Node{Metadata: &v1.ObjectMeta{Name: "n1"}, Status: &v1.NodeStatus{InternalIp: "10.0.0.1"}}) //nolint:errcheck
+	for name, ready := range map[string]bool{"ready": true, "warming-up": false} {
+		pods.Put(ctx, "default", name, &v1.Pod{ //nolint:errcheck
+			Metadata: &v1.ObjectMeta{Name: name, Namespace: "default", Labels: map[string]string{"app": "web"}},
+			Spec:     &v1.PodSpec{NodeName: "n1"},
+			Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING, Ready: ready},
+		})
+	}
+	svc := apiserver.NewServiceService(s)
+	created, err := svc.CreateService(ctx, &v1.CreateServiceRequest{Service: &v1.Service{
+		Metadata: &v1.ObjectMeta{Name: "web", Namespace: "default"},
+		Spec:     &v1.ServiceSpec{Selector: map[string]string{"app": "web"}, Port: 80},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eps := created.GetStatus().GetEndpoints()
+	if len(eps) != 1 || eps[0].GetPodName() != "ready" {
+		t.Fatalf("endpoints = %v, want only the ready pod", eps)
 	}
 }

@@ -138,6 +138,7 @@ func TestReconcileOneCountsReadyReplicas(t *testing.T) {
 		t.Fatalf("list pods: %v", err)
 	}
 	all[0].Status.Phase = v1.PodPhase_POD_PHASE_RUNNING
+	all[0].Status.Ready = true
 	if err := pods.Put(ctx, "default", all[0].GetMetadata().GetName(), all[0]); err != nil {
 		t.Fatalf("update pod status: %v", err)
 	}

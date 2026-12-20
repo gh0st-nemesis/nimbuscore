@@ -59,11 +59,12 @@ func getPods(ctx context.Context, conn *grpc.ClientConn, namespace string) error
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tNAMESPACE\tPHASE\tNODE\tRESTARTS")
+	fmt.Fprintln(w, "NAME\tNAMESPACE\tPHASE\tREADY\tNODE\tRESTARTS\tCPU\tMEMORY")
 	for _, p := range resp.GetItems() {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\n",
-			p.GetMetadata().GetName(), p.GetMetadata().GetNamespace(), p.GetStatus().GetPhase(),
-			p.GetSpec().GetNodeName(), p.GetStatus().GetRestartCount())
+		fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%s\t%d\t%dm\t%dMi\n",
+			p.GetMetadata().GetName(), p.GetMetadata().GetNamespace(), p.GetStatus().GetPhase(), p.GetStatus().GetReady(),
+			p.GetSpec().GetNodeName(), p.GetStatus().GetRestartCount(),
+			p.GetStatus().GetCpuMillicores(), p.GetStatus().GetMemoryUsageBytes()>>20)
 	}
 	return w.Flush()
 }

@@ -31,12 +31,14 @@ enum VerticalAutoscalingMode {
   VERTICAL_AUTOSCALING_MODE_AUTO = 2;
 }
 
-// Vertical autoscaling sizes the memory request of the template's
-// containers from the memory the pods actually use.
+// Vertical autoscaling sizes the memory and CPU requests of the
+// template's containers from what the pods actually use.
 message VerticalAutoscaling {
   VerticalAutoscalingMode mode = 1;
   int64 min_memory_bytes = 2;
   int64 max_memory_bytes = 3;
+  int64 min_cpu_millis = 4;
+  int64 max_cpu_millis = 5;
 }
 
 message DeploymentStatus {
@@ -62,6 +64,8 @@ message DeploymentStatus {
   int64 memory_peak_updated_unix = 10;
   int64 recommended_memory_bytes = 11;
   int64 vertical_applied_unix = 12;
+  int64 cpu_peak_millicores = 13;
+  int64 recommended_cpu_millis = 14;
 }
 
 message Deployment {

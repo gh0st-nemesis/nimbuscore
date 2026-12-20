@@ -62,8 +62,9 @@ func (h *rolloutHarness) reconcile() {
 func (h *rolloutHarness) runAll() {
 	pods, _ := h.pods.List(h.ctx, "default")
 	for _, p := range pods {
-		if p.Status.Phase != v1.PodPhase_POD_PHASE_RUNNING {
+		if p.Status.Phase != v1.PodPhase_POD_PHASE_RUNNING || !p.Status.Ready {
 			p.Status.Phase = v1.PodPhase_POD_PHASE_RUNNING
+			p.Status.Ready = true
 			h.pods.Put(h.ctx, "default", p.Metadata.Name, p) //nolint:errcheck
 		}
 	}
@@ -132,6 +133,7 @@ func TestCrashLoopingRolloutIsRolledBack(t *testing.T) {
 	for _, p := range pods {
 		if p.Spec.Containers[0].Image == "nginx:broken" {
 			p.Status.Phase = v1.PodPhase_POD_PHASE_RUNNING
+			p.Status.Ready = true
 			p.Status.RestartCount = crashLoopRestarts
 			h.pods.Put(h.ctx, "default", p.Metadata.Name, p) //nolint:errcheck
 		}
@@ -210,7 +212,7 @@ func TestPodsWithoutTemplateHashAreAdoptedWithoutRestart(t *testing.T) {
 		h.pods.Put(h.ctx, "default", name, &v1.Pod{ //nolint:errcheck
 			Metadata: &v1.ObjectMeta{Name: name, Namespace: "default", Labels: map[string]string{OwnerDeploymentLabel: "web", "app": "web"}},
 			Spec:     template("nginx:1"),
-			Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING},
+			Status:   &v1.PodStatus{Phase: v1.PodPhase_POD_PHASE_RUNNING, Ready: true},
 		})
 	}
 	h.reconcile()
@@ -242,5 +244,27 @@ func TestTemplateHashIsStable(t *testing.T) {
 	}
 	if TemplateHash(a) == TemplateHash(template("x")) {
 		t.Fatal("different templates share a hash")
+	}
+}
+
+func TestRolloutWaitsForReadiness(t *testing.T) {
+	h := newRolloutHarness(t, 2)
+	h.settle(4)
+	h.setImage("nginx:2")
+	h.reconcile() // replaces one pod
+	h.reconcile() // recreates it on the new template
+	pods, _ := h.pods.List(h.ctx, "default")
+	for _, p := range pods {
+		if p.Spec.Containers[0].Image == "nginx:2" {
+			p.Status.Phase = v1.PodPhase_POD_PHASE_RUNNING
+			p.Status.Ready = false                           // running, but its readiness probe fails
+			h.pods.Put(h.ctx, "default", p.Metadata.Name, p) //nolint:errcheck
+		}
+	}
+	for i := 0; i < 5; i++ {
+		h.reconcile()
+	}
+	if got := h.images(); got["nginx:1"] != 1 {
+		t.Fatalf("replaced another pod while the new one was running but not ready: %v", got)
 	}
 }

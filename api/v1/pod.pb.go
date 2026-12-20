@@ -296,8 +296,14 @@ type Container struct {
 	ContainerPorts  []int32                `protobuf:"varint,7,rep,packed,name=container_ports,json=containerPorts,proto3" json:"container_ports,omitempty"`
 	Env             map[string]string      `protobuf:"bytes,8,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	BuildSource     *BuildSource           `protobuf:"bytes,9,opt,name=build_source,json=buildSource,proto3" json:"build_source,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Until it succeeds, the pod is not ready: it receives no Service
+	// traffic and does not count towards a rollout. Without one, a running
+	// pod is ready.
+	ReadinessProbe *Probe `protobuf:"bytes,10,opt,name=readiness_probe,json=readinessProbe,proto3" json:"readiness_probe,omitempty"`
+	// When it keeps failing, the agent restarts the container.
+	LivenessProbe *Probe `protobuf:"bytes,11,opt,name=liveness_probe,json=livenessProbe,proto3" json:"liveness_probe,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Container) Reset() {
@@ -393,6 +399,107 @@ func (x *Container) GetBuildSource() *BuildSource {
 	return nil
 }
 
+func (x *Container) GetReadinessProbe() *Probe {
+	if x != nil {
+		return x.ReadinessProbe
+	}
+	return nil
+}
+
+func (x *Container) GetLivenessProbe() *Probe {
+	if x != nil {
+		return x.LivenessProbe
+	}
+	return nil
+}
+
+// A health check run by the agent against the pod (pods use the host
+// network, so on 127.0.0.1). HTTP GET on http_path when set (any 2xx or
+// 3xx passes), TCP connection otherwise.
+type Probe struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	HttpPath            string                 `protobuf:"bytes,1,opt,name=http_path,json=httpPath,proto3" json:"http_path,omitempty"`
+	Port                int32                  `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	InitialDelaySeconds int32                  `protobuf:"varint,3,opt,name=initial_delay_seconds,json=initialDelaySeconds,proto3" json:"initial_delay_seconds,omitempty"`
+	PeriodSeconds       int32                  `protobuf:"varint,4,opt,name=period_seconds,json=periodSeconds,proto3" json:"period_seconds,omitempty"`          // 0: 10
+	TimeoutSeconds      int32                  `protobuf:"varint,5,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`       // 0: 1
+	FailureThreshold    int32                  `protobuf:"varint,6,opt,name=failure_threshold,json=failureThreshold,proto3" json:"failure_threshold,omitempty"` // 0: 3
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *Probe) Reset() {
+	*x = Probe{}
+	mi := &file_pod_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Probe) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Probe) ProtoMessage() {}
+
+func (x *Probe) ProtoReflect() protoreflect.Message {
+	mi := &file_pod_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Probe.ProtoReflect.Descriptor instead.
+func (*Probe) Descriptor() ([]byte, []int) {
+	return file_pod_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Probe) GetHttpPath() string {
+	if x != nil {
+		return x.HttpPath
+	}
+	return ""
+}
+
+func (x *Probe) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *Probe) GetInitialDelaySeconds() int32 {
+	if x != nil {
+		return x.InitialDelaySeconds
+	}
+	return 0
+}
+
+func (x *Probe) GetPeriodSeconds() int32 {
+	if x != nil {
+		return x.PeriodSeconds
+	}
+	return 0
+}
+
+func (x *Probe) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+func (x *Probe) GetFailureThreshold() int32 {
+	if x != nil {
+		return x.FailureThreshold
+	}
+	return 0
+}
+
 type PodSpec struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Containers    []*Container           `protobuf:"bytes,1,rep,name=containers,proto3" json:"containers,omitempty"`
@@ -405,7 +512,7 @@ type PodSpec struct {
 
 func (x *PodSpec) Reset() {
 	*x = PodSpec{}
-	mi := &file_pod_proto_msgTypes[3]
+	mi := &file_pod_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +524,7 @@ func (x *PodSpec) String() string {
 func (*PodSpec) ProtoMessage() {}
 
 func (x *PodSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_pod_proto_msgTypes[3]
+	mi := &file_pod_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +537,7 @@ func (x *PodSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PodSpec.ProtoReflect.Descriptor instead.
 func (*PodSpec) Descriptor() ([]byte, []int) {
-	return file_pod_proto_rawDescGZIP(), []int{3}
+	return file_pod_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *PodSpec) GetContainers() []*Container {
@@ -468,13 +575,17 @@ type PodStatus struct {
 	Conditions       []*Condition           `protobuf:"bytes,3,rep,name=conditions,proto3" json:"conditions,omitempty"`
 	RestartCount     int32                  `protobuf:"varint,4,opt,name=restart_count,json=restartCount,proto3" json:"restart_count,omitempty"`
 	MemoryUsageBytes int64                  `protobuf:"varint,5,opt,name=memory_usage_bytes,json=memoryUsageBytes,proto3" json:"memory_usage_bytes,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Running and passing its readiness probe (if any).
+	Ready bool `protobuf:"varint,6,opt,name=ready,proto3" json:"ready,omitempty"`
+	// CPU used over the last sampling interval, in thousandths of a core.
+	CpuMillicores int64 `protobuf:"varint,7,opt,name=cpu_millicores,json=cpuMillicores,proto3" json:"cpu_millicores,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PodStatus) Reset() {
 	*x = PodStatus{}
-	mi := &file_pod_proto_msgTypes[4]
+	mi := &file_pod_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -486,7 +597,7 @@ func (x *PodStatus) String() string {
 func (*PodStatus) ProtoMessage() {}
 
 func (x *PodStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_pod_proto_msgTypes[4]
+	mi := &file_pod_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -499,7 +610,7 @@ func (x *PodStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PodStatus.ProtoReflect.Descriptor instead.
 func (*PodStatus) Descriptor() ([]byte, []int) {
-	return file_pod_proto_rawDescGZIP(), []int{4}
+	return file_pod_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PodStatus) GetPhase() PodPhase {
@@ -537,6 +648,20 @@ func (x *PodStatus) GetMemoryUsageBytes() int64 {
 	return 0
 }
 
+func (x *PodStatus) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *PodStatus) GetCpuMillicores() int64 {
+	if x != nil {
+		return x.CpuMillicores
+	}
+	return 0
+}
+
 type Pod struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Metadata      *ObjectMeta            `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
@@ -548,7 +673,7 @@ type Pod struct {
 
 func (x *Pod) Reset() {
 	*x = Pod{}
-	mi := &file_pod_proto_msgTypes[5]
+	mi := &file_pod_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -560,7 +685,7 @@ func (x *Pod) String() string {
 func (*Pod) ProtoMessage() {}
 
 func (x *Pod) ProtoReflect() protoreflect.Message {
-	mi := &file_pod_proto_msgTypes[5]
+	mi := &file_pod_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -573,7 +698,7 @@ func (x *Pod) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pod.ProtoReflect.Descriptor instead.
 func (*Pod) Descriptor() ([]byte, []int) {
-	return file_pod_proto_rawDescGZIP(), []int{5}
+	return file_pod_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Pod) GetMetadata() *ObjectMeta {
@@ -616,7 +741,7 @@ const file_pod_proto_rawDesc = "" +
 	"\x0fdockerfile_path\x18\x03 \x01(\tR\x0edockerfilePath\x12!\n" +
 	"\fcontext_path\x18\x04 \x01(\tR\vcontextPath\x12\x1f\n" +
 	"\vclone_token\x18\x05 \x01(\tR\n" +
-	"cloneToken\"\xdc\x03\n" +
+	"cloneToken\"\xd8\x04\n" +
 	"\tContainer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12A\n" +
@@ -626,17 +751,27 @@ const file_pod_proto_rawDesc = "" +
 	"\x10wasm_module_path\x18\x06 \x01(\tR\x0ewasmModulePath\x12'\n" +
 	"\x0fcontainer_ports\x18\a \x03(\x05R\x0econtainerPorts\x123\n" +
 	"\x03env\x18\b \x03(\v2!.nimbuscore.v1.Container.EnvEntryR\x03env\x12=\n" +
-	"\fbuild_source\x18\t \x01(\v2\x1a.nimbuscore.v1.BuildSourceR\vbuildSource\x1a6\n" +
+	"\fbuild_source\x18\t \x01(\v2\x1a.nimbuscore.v1.BuildSourceR\vbuildSource\x12=\n" +
+	"\x0freadiness_probe\x18\n" +
+	" \x01(\v2\x14.nimbuscore.v1.ProbeR\x0ereadinessProbe\x12;\n" +
+	"\x0eliveness_probe\x18\v \x01(\v2\x14.nimbuscore.v1.ProbeR\rlivenessProbe\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdb\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe9\x01\n" +
+	"\x05Probe\x12\x1b\n" +
+	"\thttp_path\x18\x01 \x01(\tR\bhttpPath\x12\x12\n" +
+	"\x04port\x18\x02 \x01(\x05R\x04port\x122\n" +
+	"\x15initial_delay_seconds\x18\x03 \x01(\x05R\x13initialDelaySeconds\x12%\n" +
+	"\x0eperiod_seconds\x18\x04 \x01(\x05R\rperiodSeconds\x12'\n" +
+	"\x0ftimeout_seconds\x18\x05 \x01(\x05R\x0etimeoutSeconds\x12+\n" +
+	"\x11failure_threshold\x18\x06 \x01(\x05R\x10failureThreshold\"\xdb\x01\n" +
 	"\aPodSpec\x128\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\v2\x18.nimbuscore.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x124\n" +
 	"\avolumes\x18\x03 \x03(\v2\x1a.nimbuscore.v1.VolumeMountR\avolumes\x12C\n" +
-	"\x0erestart_policy\x18\x04 \x01(\x0e2\x1c.nimbuscore.v1.RestartPolicyR\rrestartPolicy\"\xe1\x01\n" +
+	"\x0erestart_policy\x18\x04 \x01(\x0e2\x1c.nimbuscore.v1.RestartPolicyR\rrestartPolicy\"\x9e\x02\n" +
 	"\tPodStatus\x12-\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x17.nimbuscore.v1.PodPhaseR\x05phase\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x128\n" +
@@ -644,7 +779,9 @@ const file_pod_proto_rawDesc = "" +
 	"conditions\x18\x03 \x03(\v2\x18.nimbuscore.v1.ConditionR\n" +
 	"conditions\x12#\n" +
 	"\rrestart_count\x18\x04 \x01(\x05R\frestartCount\x12,\n" +
-	"\x12memory_usage_bytes\x18\x05 \x01(\x03R\x10memoryUsageBytes\"\x9a\x01\n" +
+	"\x12memory_usage_bytes\x18\x05 \x01(\x03R\x10memoryUsageBytes\x12\x14\n" +
+	"\x05ready\x18\x06 \x01(\bR\x05ready\x12%\n" +
+	"\x0ecpu_millicores\x18\a \x01(\x03R\rcpuMillicores\"\x9a\x01\n" +
 	"\x03Pod\x125\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x19.nimbuscore.v1.ObjectMetaR\bmetadata\x12*\n" +
 	"\x04spec\x18\x02 \x01(\v2\x16.nimbuscore.v1.PodSpecR\x04spec\x120\n" +
@@ -675,40 +812,43 @@ func file_pod_proto_rawDescGZIP() []byte {
 }
 
 var file_pod_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_pod_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_pod_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_pod_proto_goTypes = []any{
 	(RestartPolicy)(0),           // 0: nimbuscore.v1.RestartPolicy
 	(PodPhase)(0),                // 1: nimbuscore.v1.PodPhase
 	(*SecurityContext)(nil),      // 2: nimbuscore.v1.SecurityContext
 	(*BuildSource)(nil),          // 3: nimbuscore.v1.BuildSource
 	(*Container)(nil),            // 4: nimbuscore.v1.Container
-	(*PodSpec)(nil),              // 5: nimbuscore.v1.PodSpec
-	(*PodStatus)(nil),            // 6: nimbuscore.v1.PodStatus
-	(*Pod)(nil),                  // 7: nimbuscore.v1.Pod
-	nil,                          // 8: nimbuscore.v1.Container.EnvEntry
-	(*ResourceRequirements)(nil), // 9: nimbuscore.v1.ResourceRequirements
-	(*VolumeMount)(nil),          // 10: nimbuscore.v1.VolumeMount
-	(*Condition)(nil),            // 11: nimbuscore.v1.Condition
-	(*ObjectMeta)(nil),           // 12: nimbuscore.v1.ObjectMeta
+	(*Probe)(nil),                // 5: nimbuscore.v1.Probe
+	(*PodSpec)(nil),              // 6: nimbuscore.v1.PodSpec
+	(*PodStatus)(nil),            // 7: nimbuscore.v1.PodStatus
+	(*Pod)(nil),                  // 8: nimbuscore.v1.Pod
+	nil,                          // 9: nimbuscore.v1.Container.EnvEntry
+	(*ResourceRequirements)(nil), // 10: nimbuscore.v1.ResourceRequirements
+	(*VolumeMount)(nil),          // 11: nimbuscore.v1.VolumeMount
+	(*Condition)(nil),            // 12: nimbuscore.v1.Condition
+	(*ObjectMeta)(nil),           // 13: nimbuscore.v1.ObjectMeta
 }
 var file_pod_proto_depIdxs = []int32{
-	9,  // 0: nimbuscore.v1.Container.resources:type_name -> nimbuscore.v1.ResourceRequirements
+	10, // 0: nimbuscore.v1.Container.resources:type_name -> nimbuscore.v1.ResourceRequirements
 	2,  // 1: nimbuscore.v1.Container.security_context:type_name -> nimbuscore.v1.SecurityContext
-	8,  // 2: nimbuscore.v1.Container.env:type_name -> nimbuscore.v1.Container.EnvEntry
+	9,  // 2: nimbuscore.v1.Container.env:type_name -> nimbuscore.v1.Container.EnvEntry
 	3,  // 3: nimbuscore.v1.Container.build_source:type_name -> nimbuscore.v1.BuildSource
-	4,  // 4: nimbuscore.v1.PodSpec.containers:type_name -> nimbuscore.v1.Container
-	10, // 5: nimbuscore.v1.PodSpec.volumes:type_name -> nimbuscore.v1.VolumeMount
-	0,  // 6: nimbuscore.v1.PodSpec.restart_policy:type_name -> nimbuscore.v1.RestartPolicy
-	1,  // 7: nimbuscore.v1.PodStatus.phase:type_name -> nimbuscore.v1.PodPhase
-	11, // 8: nimbuscore.v1.PodStatus.conditions:type_name -> nimbuscore.v1.Condition
-	12, // 9: nimbuscore.v1.Pod.metadata:type_name -> nimbuscore.v1.ObjectMeta
-	5,  // 10: nimbuscore.v1.Pod.spec:type_name -> nimbuscore.v1.PodSpec
-	6,  // 11: nimbuscore.v1.Pod.status:type_name -> nimbuscore.v1.PodStatus
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	5,  // 4: nimbuscore.v1.Container.readiness_probe:type_name -> nimbuscore.v1.Probe
+	5,  // 5: nimbuscore.v1.Container.liveness_probe:type_name -> nimbuscore.v1.Probe
+	4,  // 6: nimbuscore.v1.PodSpec.containers:type_name -> nimbuscore.v1.Container
+	11, // 7: nimbuscore.v1.PodSpec.volumes:type_name -> nimbuscore.v1.VolumeMount
+	0,  // 8: nimbuscore.v1.PodSpec.restart_policy:type_name -> nimbuscore.v1.RestartPolicy
+	1,  // 9: nimbuscore.v1.PodStatus.phase:type_name -> nimbuscore.v1.PodPhase
+	12, // 10: nimbuscore.v1.PodStatus.conditions:type_name -> nimbuscore.v1.Condition
+	13, // 11: nimbuscore.v1.Pod.metadata:type_name -> nimbuscore.v1.ObjectMeta
+	6,  // 12: nimbuscore.v1.Pod.spec:type_name -> nimbuscore.v1.PodSpec
+	7,  // 13: nimbuscore.v1.Pod.status:type_name -> nimbuscore.v1.PodStatus
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_pod_proto_init() }
@@ -724,7 +864,7 @@ func file_pod_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pod_proto_rawDesc), len(file_pod_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

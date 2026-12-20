@@ -35,6 +35,24 @@ message Container {
   repeated int32 container_ports = 7;
   map<string, string> env = 8;
   BuildSource build_source = 9;
+  // Until it succeeds, the pod is not ready: it receives no Service
+  // traffic and does not count towards a rollout. Without one, a running
+  // pod is ready.
+  Probe readiness_probe = 10;
+  // When it keeps failing, the agent restarts the container.
+  Probe liveness_probe = 11;
+}
+
+// A health check run by the agent against the pod (pods use the host
+// network, so on 127.0.0.1). HTTP GET on http_path when set (any 2xx or
+// 3xx passes), TCP connection otherwise.
+message Probe {
+  string http_path = 1;
+  int32 port = 2;
+  int32 initial_delay_seconds = 3;
+  int32 period_seconds = 4;    // 0: 10
+  int32 timeout_seconds = 5;   // 0: 1
+  int32 failure_threshold = 6; // 0: 3
 }
 
 enum RestartPolicy {
@@ -66,6 +84,10 @@ message PodStatus {
   repeated Condition conditions = 3;
   int32 restart_count = 4;
   int64 memory_usage_bytes = 5;
+  // Running and passing its readiness probe (if any).
+  bool ready = 6;
+  // CPU used over the last sampling interval, in thousandths of a core.
+  int64 cpu_millicores = 7;
 }
 
 message Pod {

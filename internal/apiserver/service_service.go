@@ -141,7 +141,9 @@ func (svc *serviceService) resolve(ctx context.Context, s *v1.Service) (*v1.Serv
 
 	var endpoints []*v1.ServiceEndpoint
 	for _, p := range allPods {
-		if p.GetStatus().GetPhase() != v1.PodPhase_POD_PHASE_RUNNING {
+		// Only ready pods (running and passing their readiness probe, if
+		// any) receive traffic.
+		if p.GetStatus().GetPhase() != v1.PodPhase_POD_PHASE_RUNNING || !p.GetStatus().GetReady() {
 			continue
 		}
 		if !labelsMatch(p.GetMetadata().GetLabels(), selector) {

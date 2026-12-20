@@ -66,7 +66,7 @@ func podHash(p *v1.Pod, current string) string {
 type rolloutState struct {
 	outdated []*v1.Pod // pods on another template
 	fresh    []*v1.Pod // pods on the current template
-	running  int       // fresh pods running
+	running  int       // fresh pods ready (running and passing readiness)
 	failure  string    // why the rollout failed, "" if it hasn't
 }
 
@@ -87,7 +87,7 @@ func evaluateRollout(d *v1.Deployment, owned []*v1.Pod, hash string, status *v1.
 			st.fresh = append(st.fresh, p)
 		}
 		switch {
-		case p.GetStatus().GetPhase() == v1.PodPhase_POD_PHASE_RUNNING:
+		case p.GetStatus().GetPhase() == v1.PodPhase_POD_PHASE_RUNNING && p.GetStatus().GetReady():
 			st.running++
 		case p.GetStatus().GetPhase() == v1.PodPhase_POD_PHASE_FAILED && st.failure == "":
 			st.failure = fmt.Sprintf("pod %s failed: %s", p.GetMetadata().GetName(), p.GetStatus().GetMessage())
@@ -98,7 +98,7 @@ func evaluateRollout(d *v1.Deployment, owned []*v1.Pod, hash string, status *v1.
 	}
 	if st.failure == "" && status.GetRolloutStartedUnix() > 0 {
 		if elapsed := now.Sub(time.Unix(status.GetRolloutStartedUnix(), 0)); elapsed > progressDeadline(d) {
-			st.failure = fmt.Sprintf("not every replica was running after %s", progressDeadline(d))
+			st.failure = fmt.Sprintf("not every replica was ready after %s", progressDeadline(d))
 		}
 	}
 	return st

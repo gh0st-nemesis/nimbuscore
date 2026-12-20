@@ -25,6 +25,7 @@ type Agent struct {
 	services  v1.ServiceServiceClient
 	runtime   *processRuntime
 	nodePorts *nodePortManager
+	prober    *prober
 }
 
 func New(cfg Config, pods v1.PodServiceClient, services v1.ServiceServiceClient) *Agent {
@@ -36,7 +37,7 @@ func New(cfg Config, pods v1.PodServiceClient, services v1.ServiceServiceClient)
 	runtime.buildDir = cfg.BuildDir
 	runtime.buildkitAddr = cfg.BuildkitAddr
 	runtime.volumesDir = cfg.VolumesDir
-	return &Agent{cfg: cfg, pods: pods, services: services, runtime: runtime, nodePorts: newNodePortManager()}
+	return &Agent{cfg: cfg, pods: pods, services: services, runtime: runtime, nodePorts: newNodePortManager(), prober: newProber()}
 }
 
 func (a *Agent) Run(ctx context.Context) error {
@@ -52,6 +53,8 @@ func (a *Agent) Run(ctx context.Context) error {
 			return ctx.Err()
 		case ev := <-a.runtime.exited:
 			a.handleExit(ctx, ev)
+		case key := <-a.prober.unhealthy:
+			a.handleUnhealthy(ctx, key)
 		case <-ticker.C:
 			a.reconcile(ctx)
 			a.reconcileServices(ctx)
@@ -106,13 +109,41 @@ func (a *Agent) reconcile(ctx context.Context) {
 		}
 	}
 
+	running := map[string]bool{}
 	for _, key := range a.runtime.keys() {
 		pod := a.runtime.podOf(key)
 		if pod == nil {
 			continue
 		}
-		a.reportStatus(ctx, pod, v1.PodPhase_POD_PHASE_RUNNING, "", a.runtime.restartCount(key), a.runtime.memoryUsageBytes(key))
+		running[key] = true
+		a.prober.ensure(key, pod)
+		a.reportStatusFull(ctx, pod, &v1.PodStatus{
+			Phase:            v1.PodPhase_POD_PHASE_RUNNING,
+			RestartCount:     a.runtime.restartCount(key),
+			MemoryUsageBytes: a.runtime.memoryUsageBytes(key),
+			CpuMillicores:    a.runtime.cpuMillicores(key),
+			Ready:            a.prober.ready(key, pod),
+		})
 	}
+	a.prober.retain(running)
+}
+
+// handleUnhealthy restarts a pod whose liveness probe keeps failing. The
+// restart counts like a crash, so a rollout that breaks liveness is caught
+// by the controller's crash-loop detection and rolled back.
+func (a *Agent) handleUnhealthy(ctx context.Context, key string) {
+	pod := a.runtime.podOf(key)
+	if pod == nil {
+		return
+	}
+	log.Printf("agent: pod %s failed its liveness probe, restarting", key)
+	a.prober.forget(key)
+	if err := a.runtime.restart(pod); err != nil {
+		log.Printf("agent: restart unhealthy pod %s: %v", key, err)
+		a.reportStatus(ctx, pod, v1.PodPhase_POD_PHASE_FAILED, "liveness probe failed; restart failed: "+err.Error(), a.runtime.restartCount(key), 0)
+		return
+	}
+	a.reportStatus(ctx, pod, v1.PodPhase_POD_PHASE_RUNNING, "restarted after failing its liveness probe", a.runtime.restartCount(key), 0)
 }
 
 func (a *Agent) reconcileOrphanContainers(desired map[string]*v1.Pod) {
@@ -167,6 +198,7 @@ func (a *Agent) handleExit(ctx context.Context, ev exitEvent) {
 		restartPolicy == v1.RestartPolicy_RESTART_POLICY_ALWAYS ||
 		(restartPolicy == v1.RestartPolicy_RESTART_POLICY_ON_FAILURE && ev.exitCode != 0)
 
+	a.prober.forget(ev.key) // the new container starts unready
 	if shouldRestart {
 		log.Printf("agent: pod %s exited (code %d), restarting", ev.key, ev.exitCode)
 		if err := a.runtime.restart(pod); err != nil {
@@ -188,16 +220,22 @@ func (a *Agent) handleExit(ctx context.Context, ev exitEvent) {
 }
 
 func (a *Agent) reportStatus(ctx context.Context, pod *v1.Pod, phase v1.PodPhase, message string, restarts int32, memoryUsageBytes int64) {
+	// Reported at start, exit or restart: not ready until the next
+	// reconcile has checked its readiness probe.
+	a.reportStatusFull(ctx, pod, &v1.PodStatus{
+		Phase:            phase,
+		Message:          message,
+		RestartCount:     restarts,
+		MemoryUsageBytes: memoryUsageBytes,
+	})
+}
+
+func (a *Agent) reportStatusFull(ctx context.Context, pod *v1.Pod, st *v1.PodStatus) {
 	meta := pod.GetMetadata()
 	_, err := a.pods.UpdatePodStatus(ctx, &v1.UpdatePodStatusRequest{
 		Namespace: meta.GetNamespace(),
 		Name:      meta.GetName(),
-		Status: &v1.PodStatus{
-			Phase:            phase,
-			Message:          message,
-			RestartCount:     restarts,
-			MemoryUsageBytes: memoryUsageBytes,
-		},
+		Status:    st,
 	})
 	if err != nil {
 		log.Printf("agent: report status for %s: %v", podKey(pod), err)

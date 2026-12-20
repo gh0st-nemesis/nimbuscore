@@ -177,13 +177,15 @@ func (x *DeploymentSpec) GetVerticalAutoscaling() *VerticalAutoscaling {
 	return nil
 }
 
-// Vertical autoscaling sizes the memory request of the template's
-// containers from the memory the pods actually use.
+// Vertical autoscaling sizes the memory and CPU requests of the
+// template's containers from what the pods actually use.
 type VerticalAutoscaling struct {
 	state          protoimpl.MessageState  `protogen:"open.v1"`
 	Mode           VerticalAutoscalingMode `protobuf:"varint,1,opt,name=mode,proto3,enum=nimbuscore.v1.VerticalAutoscalingMode" json:"mode,omitempty"`
 	MinMemoryBytes int64                   `protobuf:"varint,2,opt,name=min_memory_bytes,json=minMemoryBytes,proto3" json:"min_memory_bytes,omitempty"`
 	MaxMemoryBytes int64                   `protobuf:"varint,3,opt,name=max_memory_bytes,json=maxMemoryBytes,proto3" json:"max_memory_bytes,omitempty"`
+	MinCpuMillis   int64                   `protobuf:"varint,4,opt,name=min_cpu_millis,json=minCpuMillis,proto3" json:"min_cpu_millis,omitempty"`
+	MaxCpuMillis   int64                   `protobuf:"varint,5,opt,name=max_cpu_millis,json=maxCpuMillis,proto3" json:"max_cpu_millis,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -239,6 +241,20 @@ func (x *VerticalAutoscaling) GetMaxMemoryBytes() int64 {
 	return 0
 }
 
+func (x *VerticalAutoscaling) GetMinCpuMillis() int64 {
+	if x != nil {
+		return x.MinCpuMillis
+	}
+	return 0
+}
+
+func (x *VerticalAutoscaling) GetMaxCpuMillis() int64 {
+	if x != nil {
+		return x.MaxCpuMillis
+	}
+	return 0
+}
+
 type DeploymentStatus struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Replicas      int32                  `protobuf:"varint,1,opt,name=replicas,proto3" json:"replicas,omitempty"`
@@ -263,6 +279,8 @@ type DeploymentStatus struct {
 	MemoryPeakUpdatedUnix  int64 `protobuf:"varint,10,opt,name=memory_peak_updated_unix,json=memoryPeakUpdatedUnix,proto3" json:"memory_peak_updated_unix,omitempty"`
 	RecommendedMemoryBytes int64 `protobuf:"varint,11,opt,name=recommended_memory_bytes,json=recommendedMemoryBytes,proto3" json:"recommended_memory_bytes,omitempty"`
 	VerticalAppliedUnix    int64 `protobuf:"varint,12,opt,name=vertical_applied_unix,json=verticalAppliedUnix,proto3" json:"vertical_applied_unix,omitempty"`
+	CpuPeakMillicores      int64 `protobuf:"varint,13,opt,name=cpu_peak_millicores,json=cpuPeakMillicores,proto3" json:"cpu_peak_millicores,omitempty"`
+	RecommendedCpuMillis   int64 `protobuf:"varint,14,opt,name=recommended_cpu_millis,json=recommendedCpuMillis,proto3" json:"recommended_cpu_millis,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -381,6 +399,20 @@ func (x *DeploymentStatus) GetVerticalAppliedUnix() int64 {
 	return 0
 }
 
+func (x *DeploymentStatus) GetCpuPeakMillicores() int64 {
+	if x != nil {
+		return x.CpuPeakMillicores
+	}
+	return 0
+}
+
+func (x *DeploymentStatus) GetRecommendedCpuMillis() int64 {
+	if x != nil {
+		return x.RecommendedCpuMillis
+	}
+	return 0
+}
+
 type Deployment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Metadata      *ObjectMeta            `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
@@ -457,11 +489,13 @@ const file_deployment_proto_rawDesc = "" +
 	"\x14vertical_autoscaling\x18\b \x01(\v2\".nimbuscore.v1.VerticalAutoscalingR\x13verticalAutoscaling\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf1\x01\n" +
 	"\x13VerticalAutoscaling\x12:\n" +
 	"\x04mode\x18\x01 \x01(\x0e2&.nimbuscore.v1.VerticalAutoscalingModeR\x04mode\x12(\n" +
 	"\x10min_memory_bytes\x18\x02 \x01(\x03R\x0eminMemoryBytes\x12(\n" +
-	"\x10max_memory_bytes\x18\x03 \x01(\x03R\x0emaxMemoryBytes\"\xb3\x04\n" +
+	"\x10max_memory_bytes\x18\x03 \x01(\x03R\x0emaxMemoryBytes\x12$\n" +
+	"\x0emin_cpu_millis\x18\x04 \x01(\x03R\fminCpuMillis\x12$\n" +
+	"\x0emax_cpu_millis\x18\x05 \x01(\x03R\fmaxCpuMillis\"\x99\x05\n" +
 	"\x10DeploymentStatus\x12\x1a\n" +
 	"\breplicas\x18\x01 \x01(\x05R\breplicas\x12%\n" +
 	"\x0eready_replicas\x18\x02 \x01(\x05R\rreadyReplicas\x12#\n" +
@@ -475,7 +509,9 @@ const file_deployment_proto_rawDesc = "" +
 	"\x18memory_peak_updated_unix\x18\n" +
 	" \x01(\x03R\x15memoryPeakUpdatedUnix\x128\n" +
 	"\x18recommended_memory_bytes\x18\v \x01(\x03R\x16recommendedMemoryBytes\x122\n" +
-	"\x15vertical_applied_unix\x18\f \x01(\x03R\x13verticalAppliedUnix\"\xaf\x01\n" +
+	"\x15vertical_applied_unix\x18\f \x01(\x03R\x13verticalAppliedUnix\x12.\n" +
+	"\x13cpu_peak_millicores\x18\r \x01(\x03R\x11cpuPeakMillicores\x124\n" +
+	"\x16recommended_cpu_millis\x18\x0e \x01(\x03R\x14recommendedCpuMillis\"\xaf\x01\n" +
 	"\n" +
 	"Deployment\x125\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x19.nimbuscore.v1.ObjectMetaR\bmetadata\x121\n" +

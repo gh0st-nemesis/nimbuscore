@@ -161,7 +161,7 @@ func (r *DeploymentReconciler) reconcileOne(ctx context.Context, d *v1.Deploymen
 
 	var ready int32
 	for _, p := range owned {
-		if p.GetStatus().GetPhase() == v1.PodPhase_POD_PHASE_RUNNING {
+		if p.GetStatus().GetPhase() == v1.PodPhase_POD_PHASE_RUNNING && p.GetStatus().GetReady() {
 			ready++
 		}
 	}

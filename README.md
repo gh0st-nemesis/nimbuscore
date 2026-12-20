@@ -160,6 +160,23 @@ nimbusctl delete pod web
 nimbusctl run api --image=alpine:v1 --replicas=3 -- sleep 3600   # un Deployment
 ```
 
+## Health checks
+
+Chaque conteneur peut déclarer une sonde de disponibilité (`readiness_probe`) et une sonde de
+vivacité (`liveness_probe`), exécutées par l'agent sur `127.0.0.1` (les pods utilisent le réseau de
+l'hôte) :
+
+```json
+"readiness_probe": {"http_path": "/healthz", "port": 8080, "period_seconds": 5},
+"liveness_probe":  {"port": 8080, "initial_delay_seconds": 30, "failure_threshold": 3}
+```
+
+Avec `http_path`, la sonde fait un GET (2xx ou 3xx : succès) ; sans, elle ouvre une connexion TCP.
+Un pod qui ne passe pas sa sonde de disponibilité ne reçoit pas le trafic de ses Services et ne compte
+pas comme prêt dans une mise à jour progressive. Un pod qui échoue à sa sonde de vivacité
+`failure_threshold` fois de suite est redémarré, ce qui compte comme un crash (et déclenche donc le
+rollback pendant une mise à jour). Sans sonde de disponibilité, un pod qui tourne est prêt.
+
 ## Mises à jour et rollback automatique
 
 Modifier le modèle d'un déploiement (image, commande, variables…), depuis `nimbusctl apply`,
@@ -205,7 +222,8 @@ ensuite.
 
 Chaque worker écoute sur le NodePort de chaque Service et répartit les connexions entre tous les
 pods du Service : ceux du nœud d'abord, puis ceux des autres nœuds (joints sur leur propre port, les
-pods utilisant le réseau de l'hôte). Une connexion refusée par un pod est retentée sur un autre, et
+pods utilisant le réseau de l'hôte). Seuls les pods prêts (sonde de disponibilité passée) reçoivent
+du trafic. Une connexion refusée par un pod est retentée sur un autre, et
 un pod qui échoue 3 fois de suite est écarté 15 s. Il faut donc que les ports des pods soient
 ouverts entre workers. Une fois établie, une connexion est un simple tuyau : pas de nouvelle
 tentative au niveau des requêtes, ni de mTLS entre applications.
@@ -276,7 +294,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | Mesh | ⚠️ partiel : répartition, nouvelle tentative et circuit breaker sur les Services (couche 4) ; pas de mTLS entre applications |
 | Fédération multi-cluster | ⚠️ partiel : membres persistants, déploiement réparti par cluster, état agrégé ; pas de bascule automatique entre clusters |
 | Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu ([plan](docs/plans/ebpf-dataplane.md)) |
-| Mises à jour progressives avec rollback automatique | ✅ (pas encore de contrôles applicatifs du type health check HTTP) |
+| Mises à jour progressives avec rollback automatique, health checks HTTP/TCP | ✅ |
 | Nœuds Windows / macOS | ❌ prévu, Linux amd64 uniquement ([plan](docs/plans/windows-macos-nodes.md)) |
 
 ## Développement
