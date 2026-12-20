@@ -28,6 +28,7 @@ import (
 	"github.com/gh0st-nemesis/nimbuscore/internal/admission"
 	"github.com/gh0st-nemesis/nimbuscore/internal/apiserver"
 	"github.com/gh0st-nemesis/nimbuscore/internal/controller"
+	"github.com/gh0st-nemesis/nimbuscore/internal/cosign"
 	"github.com/gh0st-nemesis/nimbuscore/internal/csi/hostpath"
 	"github.com/gh0st-nemesis/nimbuscore/internal/dashboard"
 	"github.com/gh0st-nemesis/nimbuscore/internal/federation"
@@ -100,6 +101,8 @@ func main() {
 	joinToken := fs.String("join-token", "", "shared bootstrap token (required)")
 	imagePubKeyFile := fs.String("image-signing-pubkey", "", "PEM file with the image-signing public key (see nimbusctl generate-key)")
 	imageTrustFile := fs.String("image-trust-file", "", "JSON file mapping image references to signatures (see nimbusctl sign-image)")
+	cosignPubKeys := fs.String("cosign-pubkey", "", "comma-separated PEM files of cosign public keys (cosign generate-key-pair); images must carry a cosign signature from one of them")
+	cosignRegistryAuth := fs.String("cosign-registry-auth", "", "Docker config.json with credentials for private registries, used to fetch cosign signatures")
 	insecureSkipImageVerification := fs.Bool("insecure-skip-image-verification", false, "DEV ONLY: admit every image regardless of signature")
 	allowedCapabilities := fs.String("allowed-capabilities", "", "comma-separated Linux capabilities containers may request (default: none)")
 	cpuQuotaMillis := fs.Int64("namespace-cpu-quota-millis", 0, "per-namespace CPU quota in millicores (0 = unlimited)")
@@ -229,7 +232,7 @@ func main() {
 	}
 	policies := registry.New(raftStore, "policies", func() *v1.Policy { return &v1.Policy{} })
 
-	imageVerifier, imageSigningPub := loadImageVerifier(*imageTrustFile, *imagePubKeyFile, *insecureSkipImageVerification)
+	imageVerifier, imageSigningPub := loadImageVerifier(*imageTrustFile, *imagePubKeyFile, *cosignPubKeys, *cosignRegistryAuth, *insecureSkipImageVerification)
 	admissionChain := admission.NewChain(
 		admission.NewSecurityContextPolicy(splitCSV(*allowedCapabilities)...),
 		admission.NewImageSignaturePolicy(imageVerifier),
@@ -427,29 +430,71 @@ func joinRaftCluster(ctx context.Context, svid *identity.SVID, expect spiffeid.M
 	return err
 }
 
-func loadImageVerifier(trustFile, pubKeyFile string, insecureSkip bool) (admission.ImageVerifier, *ecdsa.PublicKey) {
+func loadImageVerifier(trustFile, pubKeyFile, cosignKeys, cosignAuth string, insecureSkip bool) (admission.ImageVerifier, *ecdsa.PublicKey) {
 	if insecureSkip {
 		log.Printf("apiserver: WARNING image signature verification is DISABLED (-insecure-skip-image-verification) — do not run this in production")
 		return allowAllVerifier{}, nil
 	}
-	if pubKeyFile == "" || trustFile == "" {
-		log.Fatal("apiserver: -image-signing-pubkey and -image-trust-file are required unless -insecure-skip-image-verification is set")
+
+	var verifiers anyImageVerifier
+	var pub *ecdsa.PublicKey
+
+	if pubKeyFile != "" || trustFile != "" {
+		if pubKeyFile == "" || trustFile == "" {
+			log.Fatal("apiserver: -image-signing-pubkey and -image-trust-file must be set together")
+		}
+		pubPEM, err := os.ReadFile(pubKeyFile)
+		if err != nil {
+			log.Fatalf("apiserver: read image signing public key: %v", err)
+		}
+		pub, err = imagesign.ParsePublicKey(pubPEM)
+		if err != nil {
+			log.Fatalf("apiserver: parse image signing public key: %v", err)
+		}
+		tf, err := imagesign.LoadTrustFile(trustFile)
+		if err != nil {
+			log.Fatalf("apiserver: load image trust file: %v", err)
+		}
+		verifiers = append(verifiers, imagesign.NewKeyVerifier(pub, tf))
 	}
 
-	pubPEM, err := os.ReadFile(pubKeyFile)
-	if err != nil {
-		log.Fatalf("apiserver: read image signing public key: %v", err)
-	}
-	pub, err := imagesign.ParsePublicKey(pubPEM)
-	if err != nil {
-		log.Fatalf("apiserver: parse image signing public key: %v", err)
+	if cosignKeys != "" {
+		keys, err := cosign.LoadPublicKeys(splitCSV(cosignKeys)...)
+		if err != nil {
+			log.Fatalf("apiserver: -cosign-pubkey: %v", err)
+		}
+		reg := cosign.NewRegistry()
+		if cosignAuth != "" {
+			if err := reg.LoadDockerConfig(cosignAuth); err != nil {
+				log.Fatalf("apiserver: -cosign-registry-auth: %v", err)
+			}
+		}
+		verifiers = append(verifiers, cosign.NewVerifier(keys, reg))
+		log.Printf("apiserver: verifying cosign signatures with %d key(s)", len(keys))
+	} else if cosignAuth != "" {
+		log.Fatal("apiserver: -cosign-registry-auth needs -cosign-pubkey")
 	}
 
-	tf, err := imagesign.LoadTrustFile(trustFile)
-	if err != nil {
-		log.Fatalf("apiserver: load image trust file: %v", err)
+	if len(verifiers) == 0 {
+		log.Fatal("apiserver: image signature verification needs -cosign-pubkey, or -image-signing-pubkey with -image-trust-file (or -insecure-skip-image-verification, for development only)")
 	}
-	return imagesign.NewKeyVerifier(pub, tf), pub
+	return verifiers, pub
+}
+
+// anyImageVerifier admits an image that passes at least one verifier, so
+// cosign-signed and nimbusctl sign-image images can coexist.
+type anyImageVerifier []admission.ImageVerifier
+
+func (vs anyImageVerifier) Verify(ctx context.Context, image string) error {
+	var errs []error
+	for _, v := range vs {
+		err := v.Verify(ctx, image)
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // resolveAdvertiseAPIAddr returns the gRPC address other replicas should

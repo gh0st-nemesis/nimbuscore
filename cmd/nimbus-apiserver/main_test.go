@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -62,5 +64,19 @@ func TestResolveAdvertiseAPIAddr(t *testing.T) {
 		if (err != nil) != c.wantErr || got != c.want {
 			t.Errorf("resolveAdvertiseAPIAddr(%q, %q, %q) = %q, %v; want %q (error: %v)", c.explicit, c.api, c.raft, got, err, c.want, c.wantErr)
 		}
+	}
+}
+
+type fixedVerifier struct{ err error }
+
+func (f fixedVerifier) Verify(context.Context, string) error { return f.err }
+
+func TestAnyImageVerifier(t *testing.T) {
+	deny := fixedVerifier{errors.New("no")}
+	if err := (anyImageVerifier{deny, fixedVerifier{}}).Verify(context.Background(), "img"); err != nil {
+		t.Errorf("one passing verifier should admit: %v", err)
+	}
+	if err := (anyImageVerifier{deny, deny}).Verify(context.Background(), "img"); err == nil {
+		t.Error("no passing verifier should refuse")
 	}
 }

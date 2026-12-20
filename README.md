@@ -149,6 +149,22 @@ nimbusctl delete pod web
 nimbusctl run api --image=alpine:v1 --replicas=3 -- sleep 3600   # un Deployment
 ```
 
+## Signature des images
+
+L'admission refuse toute image non signée (sauf `-insecure-skip-image-verification`, pour le
+développement). Deux méthodes, cumulables (une image passe si l'une des deux la valide) :
+
+- **cosign**, par paire de clés : `-cosign-pubkey=/etc/nimbuscore/cosign.pub` (plusieurs fichiers
+  séparés par des virgules). L'apiserver résout le digest de l'image auprès de son registre et
+  vérifie la signature cosign attachée à ce digest (`cosign sign --key cosign.key <image>`). Pour
+  un registre privé : `-cosign-registry-auth=<config.json Docker>`. Les signatures « keyless »
+  (Fulcio/Rekor) ne sont pas prises en charge.
+- **nimbusctl sign-image** (format maison) : `-image-signing-pubkey` et `-image-trust-file`.
+
+Limite connue : la vérification porte sur le digest vers lequel pointait le tag au moment de
+l'admission ; référencer les images par digest (`image@sha256:…`) évite qu'un tag soit redirigé
+ensuite.
+
 ## Haute disponibilité
 
 Plusieurs `nimbus-apiserver` peuvent former un cluster Raft (`-bootstrap` sur le premier,
@@ -185,7 +201,7 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 |---|---|
 | Control plane Raft, API gRPC/Protobuf, redirection vers le leader | ✅ |
 | Identités SPIFFE, mTLS partout, RBAC refusé par défaut | ✅ |
-| Admission (sécurité, quotas, politiques CEL, signature d'image) | ✅ (signature ECDSA maison, pas cosign/sigstore) |
+| Admission (sécurité, quotas, politiques CEL, signature d'image) | ✅ (cosign par clé ; pas de keyless Fulcio/Rekor) |
 | Pods containerd, Deployments, Services NodePort, self-healing | ✅ |
 | Build depuis Git (Dockerfile ou détection Node/statique), OAuth GitHub | ✅ |
 | Volumes persistants (driver CSI hostpath) | ✅ (un seul nœud par volume) |
