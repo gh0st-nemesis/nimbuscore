@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -34,9 +35,9 @@ func startMember(t *testing.T) *memberCluster {
 	return m
 }
 
-func dialerFor(t *testing.T, members map[string]*memberCluster, dials *int) remoteDialer {
+func dialerFor(t *testing.T, members map[string]*memberCluster, dials *atomic.Int32) remoteDialer {
 	return func(ctx context.Context, fm *v1.FederationMembership) (grpc.ClientConnInterface, func(), error) {
-		*dials++
+		dials.Add(1)
 		if fm.GetJoinToken() != "good-token" {
 			return nil, nil, errors.New("enrollment refused: bad join token")
 		}
@@ -58,7 +59,7 @@ func TestFederationMembersPersistAndDeploymentsArePlaced(t *testing.T) {
 	ctx := context.Background()
 	paris, berlin := startMember(t), startMember(t)
 	members := map[string]*memberCluster{"paris:7443": paris, "berlin:7443": berlin}
-	dials := 0
+	var dials atomic.Int32
 	hub := store.NewMemStore()
 	svc := newFederationService(hub, dialerFor(t, members, &dials))
 
