@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/gh0st-nemesis/nimbuscore/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gh0st-nemesis/nimbuscore/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/gh0st-nemesis/nimbuscore/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/gh0st-nemesis/nimbuscore?label=release&color=blue"></a>
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white">
   <img alt="Status" src="https://img.shields.io/badge/status-alpha-orange">
   <img alt="Platform" src="https://img.shields.io/badge/platform-linux%2Famd64-lightgrey">
   <img alt="containerd" src="https://img.shields.io/badge/requires-containerd-575757?logo=containerd&logoColor=white">

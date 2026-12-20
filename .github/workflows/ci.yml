@@ -12,9 +12,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
@@ -38,6 +38,20 @@ jobs:
 
       - name: Test
         run: go test -race -count=1 ./...
+
+  # Separate job: a vulnerability newly published in a dependency turns
+  # this one red without hiding whether the code itself builds and passes.
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # Latest stable patch release, so standard-library fixes are picked
+      # up without editing go.mod for every Go point release.
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          check-latest: true
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
