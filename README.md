@@ -272,12 +272,12 @@ Par rapport au [document de conception](NimbusCore-document-de-conception.pdf) :
 | GitOps (sync de manifests Deployment) | ✅ |
 | Sauvegarde / restauration | ✅ (API gRPC ; pas encore de commande nimbusctl) |
 | FinOps (estimation des coûts) | ✅ |
-| Politiques réseau | ⚠️ expérimental : stockées et évaluables, **pas appliquées** (pas de dataplane) |
+| Politiques réseau | ⚠️ expérimental : stockées et évaluables, **pas appliquées** (voir le [plan eBPF](docs/plans/ebpf-dataplane.md)) |
 | Mesh | ⚠️ partiel : répartition, nouvelle tentative et circuit breaker sur les Services (couche 4) ; pas de mTLS entre applications |
 | Fédération multi-cluster | ⚠️ partiel : membres persistants, déploiement réparti par cluster, état agrégé ; pas de bascule automatique entre clusters |
-| Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu |
+| Dataplane eBPF, chiffrement est-ouest WireGuard | ❌ prévu ([plan](docs/plans/ebpf-dataplane.md)) |
 | Mises à jour progressives avec rollback automatique | ✅ (pas encore de contrôles applicatifs du type health check HTTP) |
-| Nœuds Windows / macOS | ❌ prévu (Linux amd64 uniquement) |
+| Nœuds Windows / macOS | ❌ prévu, Linux amd64 uniquement ([plan](docs/plans/windows-macos-nodes.md)) |
 
 ## Développement
 
