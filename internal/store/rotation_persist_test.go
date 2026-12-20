@@ -168,3 +168,32 @@ func TestFollowerReadsAfterRotation(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+func TestRevokedSessionsAreReplicatedAndSwept(t *testing.T) {
+	ctx := context.Background()
+	s, err := NewRaftStore(RaftConfig{NodeID: "node-1", BindAddr: freeAddr(t), DataDir: t.TempDir(), Bootstrap: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	waitForLeader(t, s)
+
+	if err := s.RevokeSession(ctx, "old", time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeSession(ctx, "abc", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if !s.SessionRevoked("abc") {
+		t.Fatal("revoked session not reported as revoked")
+	}
+	if s.SessionRevoked("other") {
+		t.Fatal("unknown session reported as revoked")
+	}
+	if s.SessionRevoked("old") {
+		t.Fatal("an expired revocation was not swept")
+	}
+	if all, _ := s.List(ctx, ""); len(all) != 0 {
+		t.Fatalf("revocations leak through List (and so into backups): %v", all)
+	}
+}

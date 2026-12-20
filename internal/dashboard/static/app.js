@@ -1753,10 +1753,19 @@ function initLogout() {
   const btn = document.getElementById("logout-btn");
   if (!btn) return;
   btn.addEventListener("click", async () => {
+    let warning = "";
     try {
-      await fetch("/api/logout", { method: "POST" });
+      const resp = await fetch("/api/logout", { method: "POST" });
+      if (!resp.ok && resp.status !== 401) {
+        warning = await resp.text();
+      }
     } catch (err) {
-      // ignore — redirect to /login regardless, the cookie will simply expire on its own
+      warning = "the server could not be reached";
+    }
+    if (warning) {
+      // The browser has forgotten the session either way; tell the admin
+      // that a copied cookie may still work until it expires.
+      window.alert("Signed out in this browser, but the session may still be valid elsewhere until it expires: " + warning);
     }
     window.location.href = "/login";
   });

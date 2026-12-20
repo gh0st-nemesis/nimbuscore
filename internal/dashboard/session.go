@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,9 +35,13 @@ type sessionAuth struct {
 	static        fs.FS
 	secureCookies bool
 	limiter       *loginLimiter
+	revoker       SessionRevoker
 }
 
-func newSessionAuth(username, password string, static fs.FS, secret []byte, secureCookies bool) *sessionAuth {
+func newSessionAuth(username, password string, static fs.FS, secret []byte, secureCookies bool, revoker SessionRevoker) *sessionAuth {
+	if revoker == nil {
+		revoker = newMemRevoker()
+	}
 	if len(secret) == 0 {
 		secret = make([]byte, 32)
 		if _, err := rand.Read(secret); err != nil {
@@ -49,37 +55,92 @@ func newSessionAuth(username, password string, static fs.FS, secret []byte, secu
 		static:        static,
 		secureCookies: secureCookies,
 		limiter:       newLoginLimiter(),
+		revoker:       revoker,
 	}
 }
 
-// issueToken returns "<expiryUnix>.<base64url(HMAC-SHA256(secret, expiryUnix))>".
-func (s *sessionAuth) issueToken() string {
-	expiry := strconv.FormatInt(time.Now().Add(sessionTTL).Unix(), 10)
+// Session tokens are "<id>.<expiryUnix>.<base64url(HMAC-SHA256(secret,
+// "session.<id>.<expiryUnix>"))>". They are stateless — any replica with the
+// secret can check one — except for logout: the token's random id is then
+// recorded as revoked until its expiry (see SessionRevoker), so a copied
+// cookie stops working the moment its owner signs out.
+
+// SessionRevoker records signed-out sessions. nimbus-apiserver backs it with
+// the replicated store so a logout holds on every replica and across
+// restarts; the default is in memory.
+type SessionRevoker interface {
+	RevokeSession(ctx context.Context, id string, expiresAt time.Time) error
+	SessionRevoked(id string) bool
+}
+
+type memRevoker struct {
+	mu      sync.Mutex
+	revoked map[string]time.Time
+}
+
+func newMemRevoker() *memRevoker { return &memRevoker{revoked: make(map[string]time.Time)} }
+
+func (m *memRevoker) RevokeSession(_ context.Context, id string, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	for k, exp := range m.revoked {
+		if now.After(exp) {
+			delete(m.revoked, k)
+		}
+	}
+	m.revoked[id] = expiresAt
+	return nil
+}
+
+func (m *memRevoker) SessionRevoked(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.revoked[id]
+	return ok
+}
+
+func (s *sessionAuth) signSession(id, expiry string) string {
 	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte(expiry)) //nolint:errcheck
-	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return expiry + "." + sig
+	mac.Write([]byte("session." + id + "." + expiry)) //nolint:errcheck
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *sessionAuth) issueToken() string {
+	idBytes := make([]byte, 16)
+	if _, err := rand.Read(idBytes); err != nil {
+		panic("dashboard: failed to generate session id: " + err.Error())
+	}
+	id := base64.RawURLEncoding.EncodeToString(idBytes)
+	expiry := strconv.FormatInt(time.Now().Add(sessionTTL).Unix(), 10)
+	return id + "." + expiry + "." + s.signSession(id, expiry)
+}
+
+// parseToken checks a token's signature and expiry and returns its id and
+// expiry; it does not consult the revocation list.
+func (s *sessionAuth) parseToken(token string) (id string, expiry time.Time, ok bool) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[0] == "" {
+		return "", time.Time{}, false
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	want, _ := base64.RawURLEncoding.DecodeString(s.signSession(parts[0], parts[1]))
+	if !hmac.Equal(sig, want) {
+		return "", time.Time{}, false
+	}
+	exp, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || time.Now().Unix() >= exp {
+		return "", time.Time{}, false
+	}
+	return parts[0], time.Unix(exp, 0), true
 }
 
 func (s *sessionAuth) validToken(token string) bool {
-	expiryStr, sigB64, ok := strings.Cut(token, ".")
-	if !ok {
-		return false
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
-	if err != nil {
-		return false
-	}
-	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte(expiryStr)) //nolint:errcheck
-	if !hmac.Equal(sig, mac.Sum(nil)) {
-		return false
-	}
-	expiry, err := strconv.ParseInt(expiryStr, 10, 64)
-	if err != nil {
-		return false
-	}
-	return time.Now().Unix() < expiry
+	id, _, ok := s.parseToken(token)
+	return ok && !s.revoker.SessionRevoked(id)
 }
 
 // signState produces a short-lived, purpose-bound CSRF token using the same
@@ -183,6 +244,12 @@ func (s *sessionAuth) handleLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	var revokeErr error
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		if id, expiry, ok := s.parseToken(cookie.Value); ok {
+			revokeErr = s.revoker.RevokeSession(r.Context(), id, expiry)
+		}
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
@@ -192,6 +259,12 @@ func (s *sessionAuth) handleLogout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
+	if revokeErr != nil {
+		// The browser forgot the cookie, but a copy of it would still work
+		// until it expires: say so rather than pretend.
+		http.Error(w, "signed out in this browser, but the session could not be revoked server-side: "+revokeErr.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -1,9 +1,8 @@
 package dashboard
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -16,7 +15,7 @@ import (
 func newTestSessionAuth() *sessionAuth {
 	return newSessionAuth("admin", "s3cret", fstest.MapFS{
 		"login.html": &fstest.MapFile{Data: []byte("<html>login</html>")},
-	}, nil, false)
+	}, nil, false, nil)
 }
 
 func TestSessionTokenRoundTrip(t *testing.T) {
@@ -32,9 +31,7 @@ func TestSessionTokenRejectsExpired(t *testing.T) {
 	// Sign an already-expired timestamp using the exact same scheme as issueToken,
 	// exercising via the package-internal secret (this test lives in package dashboard).
 	expiry := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
-	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte(expiry))
-	token := expiry + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	token := "someid." + expiry + "." + s.signSession("someid", expiry)
 	if s.validToken(token) {
 		t.Fatal("an expired token was accepted")
 	}
@@ -216,22 +213,66 @@ func TestLoginSuccessResetsFailureCount(t *testing.T) {
 
 func TestPersistentSessionSecretSurvivesRestart(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	a := newSessionAuth("admin", "s3cret", fstest.MapFS{}, secret, false)
-	b := newSessionAuth("admin", "s3cret", fstest.MapFS{}, secret, false)
+	a := newSessionAuth("admin", "s3cret", fstest.MapFS{}, secret, false, nil)
+	b := newSessionAuth("admin", "s3cret", fstest.MapFS{}, secret, false, nil)
 	if !b.validToken(a.issueToken()) {
 		t.Fatal("a token from one instance was rejected by another instance sharing the same secret")
 	}
-	c := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, false)
+	c := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, false, nil)
 	if c.validToken(a.issueToken()) {
 		t.Fatal("an instance with a random secret accepted a foreign token")
 	}
 }
 
 func TestSecureCookiesFlag(t *testing.T) {
-	s := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, true)
+	s := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, true, nil)
 	rec := postLogin(s, "10.0.0.1:1", "admin", "s3cret")
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 || !cookies[0].Secure {
 		t.Fatalf("session cookie Secure flag not set: %+v", cookies)
+	}
+}
+
+func TestLogoutRevokesTheSession(t *testing.T) {
+	s := newTestSessionAuth()
+	token := s.issueToken()
+	if !s.validToken(token) {
+		t.Fatal("fresh token rejected")
+	}
+	other := s.issueToken()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/logout", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	rec := httptest.NewRecorder()
+	s.handleLogout(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204", rec.Code)
+	}
+	if s.validToken(token) {
+		t.Fatal("a copy of the cookie still works after logout")
+	}
+	if !s.validToken(other) {
+		t.Fatal("logging out one session revoked another")
+	}
+}
+
+type failingRevoker struct{}
+
+func (failingRevoker) RevokeSession(context.Context, string, time.Time) error {
+	return errors.New("store unavailable")
+}
+func (failingRevoker) SessionRevoked(string) bool { return false }
+
+func TestLogoutReportsRevocationFailure(t *testing.T) {
+	s := newSessionAuth("admin", "s3cret", fstest.MapFS{}, nil, false, failingRevoker{})
+	req := httptest.NewRequest(http.MethodPost, "/api/logout", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: s.issueToken()})
+	rec := httptest.NewRecorder()
+	s.handleLogout(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 when the revocation could not be recorded", rec.Code)
+	}
+	if c := rec.Result().Cookies(); len(c) != 1 || c[0].MaxAge >= 0 {
+		t.Fatal("the cookie was not cleared")
 	}
 }

@@ -292,6 +292,7 @@ func main() {
 			AgentTLS:           svid.ClientTLSConfig(identity.MatchPathPrefix(selfID.TrustDomain(), "/node/")),
 			SessionSecret:      sessionSecret,
 			SecureCookies:      dashboardTLS,
+			SessionRevoker:     raftStore,
 		})
 		if err != nil {
 			log.Fatalf("apiserver: dashboard: %v", err)

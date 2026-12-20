@@ -55,6 +55,9 @@ type Config struct {
 	// SecureCookies marks the session cookie Secure; set it when the
 	// dashboard is served over HTTPS.
 	SecureCookies bool
+	// SessionRevoker records signed-out sessions; nil keeps them in
+	// memory (lost on restart, not shared between replicas).
+	SessionRevoker SessionRevoker
 
 	github      *githubOAuth
 	agentClient *http.Client
@@ -71,7 +74,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		cfg.agentClient = &http.Client{Transport: &http.Transport{TLSClientConfig: cfg.AgentTLS}}
 	}
 
-	sess := newSessionAuth(cfg.Username, cfg.Password, static, cfg.SessionSecret, cfg.SecureCookies)
+	sess := newSessionAuth(cfg.Username, cfg.Password, static, cfg.SessionSecret, cfg.SecureCookies, cfg.SessionRevoker)
 	cfg.github = newGithubOAuth(cfg.GithubClientID, cfg.GithubClientSecret, cfg.SecretSvc, sess)
 
 	appMux := http.NewServeMux()
